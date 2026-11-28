@@ -1,0 +1,9 @@
+# Generate 50 carbon-14 decays at a point in the sensitive gas.
+/gps/particle ion
+/gps/ion 6 14
+/gps/energy 0 keV
+/gps/pos/type Point
+/gps/pos/centre 0 0 245 mm
+/process/had/rdm/thresholdForVeryLongDecayTime 1e60 year
+/CYGNO/outfile 14C_test
+/run/beamOn 50
