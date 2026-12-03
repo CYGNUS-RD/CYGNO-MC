@@ -11,8 +11,6 @@
 #include "Randomize.hh"
 
 #include "G4UImanager.hh"
-#include "G4UIterminal.hh"
-#include "G4UItcsh.hh"
 
 #include "G4VisExecutive.hh"
 #include "G4UIExecutive.hh"
@@ -84,15 +82,9 @@ int main(int argc,char** argv)
     {
      visManager = new G4VisExecutive;
      visManager->Initialize();
+     UImanager->ApplyCommand("/control/execute vis.mac");
      ui->SessionStart();
      delete ui;
-
-     G4UIsession * session = 0;
-     session = new G4UIterminal(); 
-     UImanager->ApplyCommand("/control/execute vis.mac"); 
-     session->SessionStart();
-     delete session;
-
      delete visManager;
     }
     
