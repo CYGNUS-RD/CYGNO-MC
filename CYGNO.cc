@@ -100,7 +100,7 @@ int main(int argc,char** argv)
     {    
      G4String command = "/control/execute ";
      G4String fileName = argv[1];
-     UImanager->ApplyCommand(command+fileName);
+     if (UImanager->ApplyCommand(command+fileName) != 0) return 1;
     }
 
 //Stop the benchmark here

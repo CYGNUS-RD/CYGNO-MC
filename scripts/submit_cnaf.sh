@@ -136,6 +136,8 @@ for mac in "${macros[@]}"; do
     inputs=("$jobdir/CYGNO" "$jobdir/run.mac")
     geo_fetch="wget -q $GEO_URL || exit 3"
   fi
+  cp "$CODEDIR/scripts/check_job_output.py" "$jobdir/"
+  inputs+=("$jobdir/check_job_output.py")
   if grep -q "input_distribution" "$mac"; then
     ln -sfn "$CODEDIR/input_distribution" "$jobdir/input_distribution"
     inputs+=("$jobdir/input_distribution")
@@ -143,15 +145,18 @@ for mac in "${macros[@]}"; do
 
   cat > "$jobdir/run_mc.sh" <<EOF
 #!/bin/bash
+set -e
+trap 'rc=\$?; if [[ \$rc -ne 0 && -f "$outfile.root" ]]; then mv -f "$outfile.root" "$outfile.root.incomplete"; fi' EXIT
+if [[ -f "$outfile.root" ]]; then mv -f "$outfile.root" "$outfile.root.incomplete"; fi
 $geo_fetch
 tar -xzf $GEO_NAME
 export CYGNO_GEOMETRY_PATH="\$PWD/$GEO_DIR"
+test -d "\$CYGNO_GEOMETRY_PATH"
 export G4FORCENUMBEROFTHREADS=$CPUS
 chmod +x ./CYGNO
-./CYGNO run.mac > $name.log 2>&1
-RC=\$?
-tail -n 10 $name.log
-exit \$RC
+./CYGNO run.mac > "$name.log" 2>&1 || { rc=\$?; tail -n 10 "$name.log"; exit "\$rc"; }
+python3 check_job_output.py "$outfile.root" "$name.log" run.mac >> "$name.log" 2>&1 || { tail -n 10 "$name.log"; exit 1; }
+tail -n 10 "$name.log"
 EOF
   chmod +x "$jobdir/run_mc.sh"
 

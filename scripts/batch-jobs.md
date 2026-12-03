@@ -13,21 +13,24 @@ sockets and expanded PMMA/Cu meshes has been tested on the queue through ROOT ou
 
 ### Single job
 
-Put `CYGNO`, your macro (named `run.mac`) and any small inputs in a send folder separate from
+Put `CYGNO`, `scripts/check_job_output.py`, your macro (named `run.mac`) and any small inputs in a send folder separate from
 the launch folder. Create `run_mc.sh` in the send folder and make it executable with
 `chmod +x run_mc.sh`. The template supplies the worker software environment.
 
 ```sh
 #!/bin/bash
+set -e
+outfile="<out>.root"              # match /CYGNO/outfile in run.mac
+trap 'rc=$?; if [[ $rc -ne 0 && -f "$outfile" ]]; then mv -f "$outfile" "$outfile.incomplete"; fi' EXIT
 wget -q https://s3.cr.cnaf.infn.it:7480/cygno:cygno-sim/geometry/geo_v4.tar.gz || exit 1
 tar -xzf geo_v4.tar.gz || exit 1
 export CYGNO_GEOMETRY_PATH="$PWD/cygno04_v4_ASCII"
+test -d "$CYGNO_GEOMETRY_PATH"
 export G4FORCENUMBEROFTHREADS=2   # match CPUs in subber.sh
 chmod +x ./CYGNO
-./CYGNO run.mac > cygno_out.log 2>&1
-rc=$?
+./CYGNO run.mac > cygno_out.log 2>&1 || { rc=$?; tail -n 10 cygno_out.log; exit "$rc"; }
+python3 check_job_output.py "$outfile" cygno_out.log run.mac >> cygno_out.log 2>&1 || { tail -n 10 cygno_out.log; exit 1; }
 tail -n 10 cygno_out.log
-exit "$rc"
 ```
 
 Edit the settings in your launch copy of `subber.sh`. Replace the placeholders with your paths
@@ -110,7 +113,11 @@ python3 scripts/submit_jobs_lngs.py -m CYGNOtest_surface_gamma --tag ext_gamma -
 * `--outdir` output path
 
 Output is saved in `<outdir>/pbs_outputs/<tag>`; per-job logs and macro copies go in `pbs_logs/` and `pbs_workdir/`.
-Use `--retry` with the same tag to resubmit jobs whose output is missing.
+After the tag's jobs have left the queue, use `--retry` to resubmit missing or incomplete outputs.
+Both batch workers and PBS retry checks use Python 3 with PyROOT. Rebuild `CYGNO` to record the
+requested events, processed events and expected primary rows in the three bins of `run_counts`.
+The checker verifies these counts and both event trees. Zero hit events are valid. For older files
+it uses the submitted event count and primary tree, or the master run summary when primary recording was disabled.
 
 Submit one job set per isotope from a list, e.g. the camera lens radioactivity; each isotope's NEvents is split into jobs of `-e` events:
 

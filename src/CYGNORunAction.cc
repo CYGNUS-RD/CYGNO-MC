@@ -1,9 +1,11 @@
 #include "CYGNORunAction.hh"
 #include "CYGNOEventAction.hh"
+#include "CYGNOPrimaryGeneratorAction.hh"
 #include "CYGNORunActionMessenger.hh"
 #include "G4AnalysisManager.hh"
 #include "CYGNODetectorConstruction.hh"
 #include "G4Run.hh"
+#include "G4RunManager.hh"
 
 
 CYGNORunAction::CYGNORunAction(CYGNOEventAction* myEA, CYGNODetectorConstruction* myDC)
@@ -30,11 +32,23 @@ void CYGNORunAction::BeginOfRunAction(const G4Run* aRun)
 
 }
 
-void CYGNORunAction::EndOfRunAction(const G4Run*)
+void CYGNORunAction::EndOfRunAction(const G4Run* run)
 { 
   G4AnalysisManager* man = G4AnalysisManager::Instance();
-  man->Write();
-  man->CloseFile();
+  if (IsMaster()) {
+    man->FillH1(fRunCountsId, 1, run->GetNumberOfEventToBeProcessed());
+    man->FillH1(fRunCountsId, 2, run->GetNumberOfEvent());
+  } else {
+    const auto* generator = static_cast<const CYGNOPrimaryGeneratorAction*>(
+        G4RunManager::GetRunManager()->GetUserPrimaryGeneratorAction());
+    if (generator->GetFillNtuple())
+      man->FillH1(fRunCountsId, 3, run->GetNumberOfEvent());
+  }
+  const bool written = man->Write();
+  const bool closed = man->CloseFile();
+  if (!written || !closed)
+    G4Exception("CYGNORunAction::EndOfRunAction", "CYGNOOutput", FatalException,
+                "Could not write or close the ROOT output.");
 }
 
 void CYGNORunAction::Book() 
@@ -42,6 +56,8 @@ void CYGNORunAction::Book()
   // Get/create analysis manager
   G4AnalysisManager* man = G4AnalysisManager::Instance();
   man->SetDefaultFileType("root");
+  fRunCountsId = man->CreateH1("run_counts", "Requested events, processed events, expected primary rows",
+                               3, 0.5, 3.5);
   
   man->SetNtupleMerging(true);
 
@@ -96,7 +112,8 @@ void CYGNORunAction::Book()
 man->FinishNtuple();
 
   // Open an output file
-  man->OpenFile(FileName);
+  if (!man->OpenFile(FileName))
+    G4Exception("CYGNORunAction::Book", "CYGNOOutput", FatalException, "Could not open the ROOT output.");
 
   return;
 }

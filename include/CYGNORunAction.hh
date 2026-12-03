@@ -29,6 +29,7 @@ class CYGNORunAction : public G4UserRunAction
   CYGNORunActionMessenger* fMessenger;  
   CYGNODetectorConstruction* fDetector;
   CYGNOEventAction* fEventAction;
+  G4int fRunCountsId;
   // Master has no event action; its vector columns still need valid storage.
   std::vector<G4int> fEmptyIntVector;
   std::vector<G4double> fEmptyDoubleVector;

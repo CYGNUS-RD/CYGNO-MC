@@ -26,6 +26,7 @@ class CYGNOPrimaryGeneratorAction : public G4VUserPrimaryGeneratorAction
   G4double GetEnergy() {return particle_energy;}
 
   void SetFillNtuple(bool fill) { fFillNtuple = fill; }
+  bool GetFillNtuple() const { return fFillNtuple; }
 
   private:
   G4GeneralParticleSource* particleGun;

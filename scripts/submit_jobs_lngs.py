@@ -1,9 +1,10 @@
 #EXAMPLE: python scripts/submit_jobs.py -m <macroname> -v <tagname> -n 10000000 -e 1000000
 
-import os, subprocess, sys, time, random, optparse, socket, getpass
+import os, subprocess, sys, random, optparse, socket, getpass
 sys.path.append(os.path.abspath(os.path.curdir))
 
 import BackgroundReader
+from check_job_output import check_output
 
 from config_lngs import MacrosList, NEvts, NEvtsPerJob, MaxNJobs, TAG, CODEDIR, OUTDIR, PBSOUTDIR, TMPDIR, MATERIALS, BUILDDIR, GEOMETRYDIR
 
@@ -51,20 +52,30 @@ export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/nfs/cygno/software/CADMesh2
 
 
 ## enter workdir
-cd ${WORKDIR}
+set -e
+logfile="${OUTDIR}pbs_logs/${TAG}/${MACRONAME}.log"
+trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "CYGNO job failed (exit $rc)" >> "$logfile"; fi' EXIT
+cd "${WORKDIR}"
+test -d "$CYGNO_GEOMETRY_PATH"
 cp -r ${CODEDIR}/input_distribution ./
 cp ${OUTDIR}pbs_workdir/${TAG}/${MACRONAME}.mac ./
 mkdir -p ${OUTDIR}${PBSOUTDIR}${TAG}
 mkdir -p ${OUTDIR}pbs_logs/${TAG}
 cp ${BUILDDIR}CYGNO ./
-./CYGNO ${MACRONAME}.mac &> ${OUTDIR}/pbs_logs/${TAG}/${MACRONAME}.log
-cp ${WORKDIR}/${MACRONAME}.root ${OUTDIR}/${PBSOUTDIR}${TAG}/
-cp ${TMPDIR}/${TAG}/pbslog_${MACRONAME}.log ${OUTDIR}/pbs_logs/${TAG}/
+./CYGNO "${MACRONAME}.mac" > "$logfile" 2>&1
+python3 "$CODEDIR/scripts/check_job_output.py" "${MACRONAME}.root" "$logfile" "${MACRONAME}.mac" --events %(NEvs)s >> "$logfile" 2>&1
+destination="${OUTDIR}${PBSOUTDIR}${TAG}/${MACRONAME}.root"
+partial=$(mktemp "${destination}.XXXXXX")
+cp -p "${MACRONAME}.root" "$partial" && mv -f "$partial" "$destination" || { rm -f "$partial"; exit 1; }
+trap - EXIT
+set +e
+pbslog="${TMPDIR}/${TAG}/pbslog_${MACRONAME}.log"
+if [ -f "$pbslog" ]; then cp "$pbslog" "${OUTDIR}pbs_logs/${TAG}/"; fi
 cd ${OUTDIR}
 rm -rf ${WORKDIR}/
-rm -f ${TMPDIR}/${TAG}/*
+rm -f "$pbslog"
+exit 0
 """
-EOFmessage='The simulation took:' #This must be one of the last messages in output in the log file. It is used to check if the log file is complete or not
 
 ###############################################################################################################################
 #THE REMAINING CODE SHOULD NOT BE TOUCHED
@@ -254,43 +265,15 @@ def SubmitJob(MACRO='RadioactiveDecayTEMPLATEOUT', TEMPLATE='RadioactiveDecayTEM
     print('Events for part %s are %s'%(Part, NEvs))
 
     if options.retry:
-        #Checking if the output and log exists
-        if os.path.isfile(OUTDIR+'pbs_logs/'+TAG+'/'+MACRO+Part+'.log') and os.path.isfile(OUTDIR+PBSOUTDIR+TAG+'/'+MACRO+Part+'.root'):
-            continue
-        #Checking for outputs without log files
-        if not os.path.isfile(OUTDIR+'pbs_logs/'+TAG+'/'+MACRO+Part+'.log') and os.path.isfile(OUTDIR+PBSOUTDIR+TAG+'/'+MACRO+Part+'.root'):
-            print('Cannot find the log: %s' %(OUTDIR+'pbs_logs/'+TAG+'/'+MACRO+Part+'.log'))
-            print('But the output file exists anyway, so nothing is done')
-            continue
-        #Checking for jobs without output file
-        if os.path.isfile(OUTDIR+'pbs_logs/'+TAG+'/'+MACRO+Part+'.log') and not os.path.isfile(OUTDIR+PBSOUTDIR+TAG+'/'+MACRO+Part+'.root'):
-            log_file = open(OUTDIR+'pbs_logs/'+TAG+'/'+MACRO+Part+'.log')
-            iscomplete=False
-            iserror=False
-            for line in log_file:
-                if line.startswith(EOFmessage):
-                    iscomplete=True
-                    break
-                if "error" in line or "No such file or directory" in line:
-                    iserror=True
-                    break
-            if iscomplete:
-                print('Log file %s is complete: waiting 5s to see if an output appears' %(OUTDIR+'pbs_logs/'+TAG+'/'+MACRO+Part+'.log')) 
-                wait=0
-                while not os.path.isfile(OUTDIR+PBSOUTDIR+TAG+'/'+MACRO+Part+'.root') and wait<5:
-                    time.sleep(1)
-                    wait+=1
-                if os.path.isfile(OUTDIR+PBSOUTDIR+TAG+'/'+MACRO+Part+'.root'):
-                    print('Output has been generated and the job will not be resubmitted')
-                    continue
-                else:
-                    print('Resubmitting the job because no output has been found')
-            elif iserror:
-                print('Found error in logfile. Resubmitting the job because no output has been found')
-            else:
-                print('The log file %s seems incomplete. The jobs is probably still running and will not be resubmitted.' %(OUTDIR+'pbs_logs/'+TAG+'/'+MACRO+Part+'.log'))
+        output = os.path.join(OUTDIR, PBSOUTDIR, TAG, MACRO+Part+'.root')
+        log = os.path.join(OUTDIR, 'pbs_logs', TAG, MACRO+Part+'.log')
+        macro = os.path.join(OUTDIR, 'pbs_workdir', TAG, MACRO+Part+'.mac')
+        if os.path.isfile(output):
+            try:
+                check_output(output, log, macro, int(NEvs))
                 continue
-                #print 'Resubmitting the job because no output has been found'
+            except (OSError, ValueError) as error:
+                print('Retrying {}: {}'.format(output, error))
 
     changes['Outname']=MACRO+Part
     changes['NEvs']=NEvs
@@ -306,6 +289,7 @@ def SubmitJob(MACRO='RadioactiveDecayTEMPLATEOUT', TEMPLATE='RadioactiveDecayTEM
     kw['OUTDIR']=OUTDIR
     kw['PBSOUTDIR']=PBSOUTDIR
     kw['MACRO']=MACRO+Part
+    kw['NEvs']=NEvs
     kw['TMPDIR']=TMPDIR
 
     kw['BUILDDIR']=BUILDDIR
@@ -449,7 +433,7 @@ def main():
             print('Aborted')
             sys.exit()
     elif options.retry:
-        print('You are about to resubmit the failed jobs for this TAG. Please be sure there are no jobs with this TAG submitted but not running yet, otherwise they will be duplicated. Proceed? [y/n]')
+        print('Retry missing or incomplete jobs for this TAG? Confirm that its queued and running jobs have finished to avoid duplicate jobs. [y/n]')
         if not query_yes_no():
             print('Aborted')
             sys.exit()
