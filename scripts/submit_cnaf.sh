@@ -32,7 +32,7 @@ Usage: $(basename "$0") -m MACRODIR -s SUBBER -x CYGNO -T TAG [options]
   -k        prepare the job folders and subber copies only, do not submit
   -h        show this help
 
-Environment: LIST_SEP separates the entries of OTHERFILE and FILENAMES (default: space).
+Environment: LIST_SEP separates the entries of OTHERFILE (default: space).
 Submitted job names are appended to <work dir>/submitted.txt; rerunning skips them.
 EOF
 }
@@ -90,9 +90,10 @@ else
   curl -sI "$GEO_URL" | head -1 | grep -q " 200 " || die "geometry URL not reachable: $GEO_URL"
 fi
 
-# Every variable this script fills must exist in the template.
+# Every variable this script fills must exist in the template (cvmfs writes `declare -a FILENAMES=`).
+ASSIGN='[[:space:]]*(export[[:space:]]+|declare[[:space:]]+-a[[:space:]]+)?'
 for v in EXECUTEPATH EXECUTE CPUs OTHERFILE FILENAMES BATCHNAME TAG; do
-  grep -qE "^[[:space:]]*(export[[:space:]]+)?$v=" "$SUBBER" \
+  grep -qE "^$ASSIGN$v=" "$SUBBER" \
     || die "variable $v not found in $SUBBER; adapt set_var calls to the template"
 done
 
@@ -100,7 +101,9 @@ done
 set_var() {
   local value=${3//\\/\\\\}
   value=${value//&/\\&}
-  sed -i -E "s|^([[:space:]]*(export[[:space:]]+)?$2=).*|\1\"${value}\"|" "$1"
+  value=${value//#/\\#}
+  [[ $value == \(* ]] || value="\"$value\""   # a bash array value stays unquoted
+  sed -i -E "s#^($ASSIGN$2=).*#\1${value}#" "$1"
 }
 
 join() { local IFS="$LIST_SEP"; echo "$*"; }
@@ -166,7 +169,7 @@ EOF
   set_var "$sub" EXECUTE "run_mc.sh"
   set_var "$sub" CPUs "$CPUS"
   set_var "$sub" OTHERFILE "$(join "${inputs[@]}")"
-  set_var "$sub" FILENAMES "$(join "$outfile.root" "$name.log")"
+  set_var "$sub" FILENAMES "(\"$outfile.root\" \"$name.log\")"
   set_var "$sub" BATCHNAME "${name}_$(date +%Y%m%d_%H%M%S)"
   set_var "$sub" TAG "$OUT_TAG"
 

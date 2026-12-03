@@ -7,7 +7,7 @@ worker image (`cygno-wn_v2.4.sif`). Copy `subber.sh` from `/cvmfs/sft-cygno.infn
 into a launch folder. See the [mycondor submission guide](https://github.com/CYGNUS-RD/mycondor#submit-job-to-cnaf).
 
 For both workflows, the worker downloads the v4 geometry from `cygno-sim/geometry/geo_v4.tar.gz`
-(about 4.3 MB). This keeps the send folder near the 10 MB target. Individual meshes are also in
+(about 7 MB). This keeps the send folder near the 10 MB target. Individual meshes are also in
 `cygno-sim/geometry/cygno04_v4_ASCII/` and can be fetched by filename. The v4 geometry with PMTs,
 sockets and expanded PMMA/Cu meshes has been tested on the queue through ROOT output retrieval.
 
@@ -44,7 +44,7 @@ export EXECUTEPATH="/jupyter-workspace/private/<send folder>"   # worker-visible
 export EXECUTE="run_mc.sh"
 export ARGUMENTS="run.mac"
 export OTHERFILE="${EXECUTEPATH}/"
-FILENAMES=("<out>.root" "cygno_out.log")
+declare -a FILENAMES=("<out>.root" "cygno_out.log")
 export ENDPOINT_URL='https://s3.cr.cnaf.infn.it:7480/'
 export BACKET=cygno-sim
 export TAG="users/<yourusername>/<campaign>"   # lowercase, no trailing slash
