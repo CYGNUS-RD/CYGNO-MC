@@ -7,6 +7,9 @@
 #include "CYGNOSRIMQuenching.hh"
 #include "G4Exception.hh"
 #include <algorithm>
+#include <set>
+#include <string>
+#include <utility>
 
 G4ThreadLocal G4Allocator<CYGNOHit>* CYGNOHitAllocator=0;
 
@@ -81,15 +84,36 @@ void CYGNOHit::Print()
 
 
 namespace {
+// One warning per PDG and thread; the run continues.
+void WarnOnce(const char* code, int pdg, const G4String& text)
+{
+  static G4ThreadLocal std::set<std::pair<std::string,int>>* seen = nullptr;
+  if (!seen) seen = new std::set<std::pair<std::string,int>>;
+  if (!seen->insert({code, pdg}).second) return;
+  G4ExceptionDescription message;
+  message << text << " (PDG " << pdg << "; reported once per thread)";
+  G4Exception("CYGNOHit::ApplyQuenching", code, JustWarning, message);
+}
+
 CYGNOSRIM::Response HitResponse(const CYGNOSRIM::Model& model, double energy_keV)
 {
-  if (!std::isfinite(energy_keV) || energy_keV < 0. || energy_keV > model.hi) {
+  if (!std::isfinite(energy_keV) || energy_keV < 0.) {
     G4ExceptionDescription message;
-    message << "SRIM QF for PDG " << model.pdg << " received " << energy_keV
-            << " keV. Supported upper energy is " << model.hi << " keV per ion.";
+    message << "SRIM QF for PDG " << model.pdg << " received " << energy_keV << " keV.";
     G4Exception("CYGNOHit::HitResponse", "SRIMQF001", FatalException, message);
     // Also fail if a custom Geant4 exception handler returns.
     throw std::out_of_range("Invalid kinetic energy for CYGNO SRIM QF");
+  }
+  if (energy_keV > model.hi) {
+    // Explicit continuation, not TRIM data: R(E)=E*QF stays continuous and
+    // grows with the boundary slope dR/dE, capped at 1 (no QF above unity).
+    // At 3 MeV the imported light-ion models already have QF>0.96.
+    WarnOnce("SRIMQF003", model.pdg,
+             "Kinetic energy above the fitted SRIM/TRIM domain; using a linear R(E) continuation");
+    const auto top = CYGNOSRIM::Evaluate(model, model.hi);
+    const double slope = std::min(top.dRdE, 1.);
+    const double response = model.hi*top.qf + (energy_keV - model.hi)*slope;
+    return {response/energy_keV, slope};
   }
   if (energy_keV >= model.lo) return CYGNOSRIM::Evaluate(model, energy_keV);
 
@@ -118,6 +142,9 @@ void CYGNOHit::ApplyQuenching()
              - after*HitResponse(*model, after).qf;
       }
     }
+    else
+      WarnOnce("SRIMQF002", particleID,
+               "No SRIM/TRIM response model for this ion; its deposit is left unquenched");
 }
 
 void CYGNOHit::ApplyQuenchingAvg()
