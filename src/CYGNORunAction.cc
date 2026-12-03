@@ -9,9 +9,11 @@
 
 
 CYGNORunAction::CYGNORunAction(CYGNOEventAction* myEA, CYGNODetectorConstruction* myDC)
-  : G4UserRunAction(), fDetector(myDC), fEventAction(myEA)
+  : G4UserRunAction(), fDetector(myDC), fEventAction(myEA), FileName("out")
 {
   fMessenger = new CYGNORunActionMessenger(this);
+  // Book once: booking again each run duplicates the trees and leaves later runs' tree1 empty.
+  Book();
 }
 
 CYGNORunAction::~CYGNORunAction()
@@ -27,9 +29,9 @@ void CYGNORunAction::BeginOfRunAction(const G4Run* aRun)
   else
     G4cout << "### Run " << aRun->GetRunID() << " starts (worker)." << G4endl;
   
-  // Book histograms and ntuples
-  Book();
-
+  if (!G4AnalysisManager::Instance()->OpenFile(FileName))
+    G4Exception("CYGNORunAction::BeginOfRunAction", "CYGNOOutput", FatalException,
+                "Could not open the ROOT output.");
 }
 
 void CYGNORunAction::EndOfRunAction(const G4Run* run)
@@ -110,10 +112,4 @@ void CYGNORunAction::Book()
   man->CreateNtupleDColumn("kinEne_hits", fEventAction ? fEventAction -> Get_kinEne_hits() : fEmptyDoubleVector);
   man->CreateNtupleDColumn("time_hits", fEventAction ? fEventAction -> Get_time_hits() : fEmptyDoubleVector);
 man->FinishNtuple();
-
-  // Open an output file
-  if (!man->OpenFile(FileName))
-    G4Exception("CYGNORunAction::Book", "CYGNOOutput", FatalException, "Could not open the ROOT output.");
-
-  return;
 }
