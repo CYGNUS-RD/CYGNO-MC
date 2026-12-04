@@ -18,6 +18,10 @@
 #include "G4IntersectionSolid.hh"
 #include "G4UnionSolid.hh"
 #include "G4SubtractionSolid.hh"
+#include "G4DisplacedSolid.hh"
+#include "G4Exception.hh"
+#include <filesystem>
+#include <cstdlib>
 
 #include "G4LogicalVolume.hh"
 #include "G4PVPlacement.hh"
@@ -33,6 +37,8 @@
 #include "G4GeometryManager.hh"
 #include "G4RunManager.hh"
 
+#include "G4UserLimits.hh"
+
 #include "G4RotationMatrix.hh"
 
 // USER //
@@ -43,17 +49,35 @@
 #include "CYGNODetectorProperty.hh"
 #include "CYGNOSensitiveDetector.hh"
 #include "CYGNOVolumes.hh"
+#include "CADMesh.hh"
+//#include "CYGNOBiasMultiParticleChangeCrossSection.hh"
+
+#include <fstream>
+#include <unistd.h>
+size_t GetMemoryUsageMB()
+{
+    long page_size_kb = sysconf(_SC_PAGE_SIZE) / 1024;
+    std::ifstream statm("/proc/self/statm");
+    long size, resident;
+    statm >> size >> resident;  // read both values
+    return resident * page_size_kb / 1024;  // MB
+}
 
 CYGNODetectorConstruction::CYGNODetectorConstruction() :
-   CYGNOGeomPath("../geometry/v2/"),
+   CYGNOGeomPath(std::getenv("CYGNO_GEOMETRY_PATH")
+       ? std::getenv("CYGNO_GEOMETRY_PATH") : "../geometry/cygno04_v4_ASCII/"),
    rockThicknessOuter(-999*m),
    rockThicknessInner(-999*m),
+   //rockThicknessInner(4.*m),
+   //productionLayerThickness(2.5*m),
+   productionLayerThickness(-999*m),
    CYGNOLab("NoCave"),
    //CYGNOLab("LNGS"),
+   //CYGNOLab("MuonLNGS"),
    CYGNOShielding("FullShield"),
-   //CYGNOShielding("NoShield"),
-   thick0(0.90*m), thick1(0.40*m), thick2(0.20*m), thick3(0.05*m), 
-   Mat0("Water"), Mat1("PE"), Mat2("Pb"), Mat3("Cu")
+  //  CYGNOShielding("NoShield"),
+   thick0(0.01*m), thick1(0.01*m), thick2(0.01*m), thick3(0.01*m), 
+   Mat0("Air"), Mat1("Air"), Mat2("Air"), Mat3("Air")
 {
 	
      fMessenger = new CYGNODetectorConstructionMessenger(this);
@@ -62,19 +86,14 @@ CYGNODetectorConstruction::CYGNODetectorConstruction() :
 CYGNODetectorConstruction::~CYGNODetectorConstruction()
 {
 	delete fMessenger;
+
 }
 
 G4VPhysicalVolume* CYGNODetectorConstruction::Construct()
 {
    
     //UpdateGeometryPath(CYGNOGeomPath); 
-    //register the SD
-    G4SDManager* SDmanager=G4SDManager::GetSDMpointer();
-    
-    G4String CYGNOSDname = "CYGNO/CYGNOSD";
-    CYGNOSD = new CYGNOSensitiveDetector( CYGNOSDname );
-    SDmanager->AddNewDetector( CYGNOSD );
-	
+    //G4cout << "Updated geometry path..." << G4endl;
 	
     G4NistManager * nist_manager = G4NistManager::Instance();
    
@@ -193,8 +212,8 @@ G4VPhysicalVolume* CYGNODetectorConstruction::Construct()
 	  //**********************************************************************
 	  // Double Air sphere surrounding the whole detector and shielding
 	  //**********************************************************************        
-	  G4double airInnerRadius = 10.0*m;
-	  G4double airThickness = 5.0*m;
+	  G4double airInnerRadius = 25.0*m;
+	  G4double airThickness = 20.0*m;
 	  if (productionLayerThickness != -999*m)
 		airThickness = productionLayerThickness;
 	  if (rockThicknessInner != -999*m)
@@ -223,6 +242,45 @@ G4VPhysicalVolume* CYGNODetectorConstruction::Construct()
 	  rot_Laboratory*=rot; //equivalent to rot_Laboratory=rot_Laboratory*rot
 	  InnerAirSphere_phys = new G4PVPlacement(G4Transform3D(rot,tr),InnerAirSphere_log,name_phys,OuterAirSphere_log,false,0,true);        
     }
+    else if (CYGNOLab == "MuonLNGS")
+      {
+	  //**********************************************************************
+	  // Air parallelepiped inside a parallelepiped made of rock
+	  //**********************************************************************        
+	  G4double airInnerRadius = 3.0*m; //3.0*m for Muon simulation
+	  G4double airThickness = 5*cm; //5.0*m for Muon simulation
+	  if (productionLayerThickness != -999*m)
+		airThickness = productionLayerThickness;
+	  if (rockThicknessInner != -999*m)
+		airInnerRadius=rockThicknessInner;
+
+	  //Air permeates the are around the detector
+	  name_phys="OuterAirSphere";
+	  name_log=name_phys+"_log";
+	  name_solid=name_phys+"_solid";
+	  //G4Sphere* OuterAirSphere = new G4Sphere(name_solid, 0., airInnerRadius+airThickness, 0*degree, 360*degree, 0*degree,180*degree); 
+	  
+	  //LNGS rock:
+	  G4Box* OuterAirSphere = new G4Box(name_solid,(airInnerRadius+airThickness)/2.,(airInnerRadius+airThickness)/2.,(airInnerRadius+airThickness)/2.);
+	  G4LogicalVolume* OuterAirSphere_log = new G4LogicalVolume(OuterAirSphere,CYGNOMaterials->Material("LNGSRock"),name_log); //LNGS rock
+	  Rock_log=OuterAirSphere_log;
+	  size_Rock=G4ThreeVector(airInnerRadius+airThickness,airInnerRadius+airThickness,airInnerRadius+airThickness); //seems it's not used
+	  absrot_Rock = G4RotationMatrix();
+		
+	  name_phys="InnerAirSphere";
+	  name_log=name_phys+"_log";
+	  name_solid=name_phys+"_solid";
+	  G4Box* InnerAirSphere = new G4Box(name_solid,airInnerRadius/2.,airInnerRadius/2.,airInnerRadius/2.);
+	  G4LogicalVolume* InnerAirSphere_log = new G4LogicalVolume(InnerAirSphere, CYGNOMaterials->Material("Air"), name_log);
+	  Laboratory_log=InnerAirSphere_log;
+	  size_Laboratory=G4ThreeVector(airInnerRadius,airInnerRadius,airInnerRadius);
+	  tr = G4ThreeVector(0.,0.,0.);//translation in mother frame
+	  tr_Laboratory+=(rot_Laboratory*tr);
+	  rot = G4RotationMatrix();// rotation of daughter volume
+	  rot_Laboratory*=rot; //equivalent to rot_Laboratory=rot_Laboratory*rot
+	  InnerAirSphere_phys = new G4PVPlacement(G4Transform3D(rot,tr),InnerAirSphere_log,name_phys,OuterAirSphere_log,false,0,true);
+
+    }
     else
     {
       G4cout << "ERROR: Something went wrong with the definition of the variable CYGNOLab" << G4endl;
@@ -235,6 +293,7 @@ G4VPhysicalVolume* CYGNODetectorConstruction::Construct()
  
     //**********************************************************************
     // SHIELDING **********************************************************
+    
           
     if (CYGNOShielding == "FullShield") 
     {
@@ -252,9 +311,9 @@ G4VPhysicalVolume* CYGNODetectorConstruction::Construct()
         G4double AirBox_y;
         G4double AirBox_z;
         G4Box* AirBox;
-        AirBox_x = 2.65*m;
-        AirBox_y = 1.45*m;
-        AirBox_z = 1.45*m;        
+        AirBox_x = 7.*m;
+        AirBox_y = 7.*m;
+        AirBox_z = 7.*m;
         tr_InsideVolume = G4ThreeVector(0.,0.,0.);
         rot_InsideVolume = G4RotationMatrix();		
         size_InsideVolume = G4ThreeVector(AirBox_x/2.,
@@ -322,7 +381,7 @@ G4VPhysicalVolume* CYGNODetectorConstruction::Construct()
         AirBox_log = new G4LogicalVolume(AirBox,CYGNOMaterials->Material("Air"),name_log);
         AirBox_log->SetVisAttributes(CYGNOMaterials->VisAttributes("Air"));
 	InsideVolume_log = AirBox_log;
-    
+ 
     }
     // ---------------------------------- No shielding
     else if (CYGNOShielding == "NoShield") 
@@ -331,9 +390,9 @@ G4VPhysicalVolume* CYGNODetectorConstruction::Construct()
 	  G4double AirBox_y;
 	  G4double AirBox_z;
 	  G4Box* AirBox;
-          AirBox_x = 2.65*m;
-          AirBox_y = 1.45*m;
-          AirBox_z = 1.45*m;        
+          AirBox_x = 7.*m;
+          AirBox_y = 7.*m;
+          AirBox_z = 7.*m;       
 	  name_phys="AirBox";
 	  name_log=name_phys+"_log";
 	  name_solid=name_phys+"_solid";
@@ -353,247 +412,228 @@ G4VPhysicalVolume* CYGNODetectorConstruction::Construct()
       //throw std::exception();
       exit(1);		
     }
-     
-    /// Cameras
-    G4double x_camera_body = 125*mm;
-    G4double y_camera_body = 85*mm;
-    G4double z_camera_body = 85*mm;
-    G4Box* camera_body = new G4Box("camera_body_solid",0.5*x_camera_body,0.5*y_camera_body,0.5*z_camera_body);
-
-    G4double z_camera_lens = 44.9*mm;
-    G4double diam_camera_lens = 48*mm;
-    G4Tubs* camera_lens = new G4Tubs("camera_lens_solid",0.,0.5*diam_camera_lens,0.5*z_camera_lens,0.*deg,360.*deg);
-    G4RotationMatrix* rotlens = new G4RotationMatrix();
-    rotlens->rotateY(90.*deg);
-    G4ThreeVector translens(0.5*z_camera_lens+0.5*x_camera_body,0.,0.);
-
-    //keep camera and lens separated
-    //G4UnionSolid* camera = new G4UnionSolid("camera_solid", camera_body, camera_lens,  rotlens, translens);
-    camera_log = new G4LogicalVolume(camera_body,CYGNOMaterials->Material("Camera"),"camera_log",0,0,0) ;
-    camera_lens_log = new G4LogicalVolume(camera_lens,CYGNOMaterials->Material("Camera"),"camera_lens_log",0,0,0) ;
-
-
-    ////Fused silica window
-    //box
-    G4double x_window_box = 50.*mm;
-    G4double y_window_box = 1020*mm;
-    G4double z_window_box = 1020*mm;
-    G4Box* window_box = new G4Box("window_box_solid",0.5*x_window_box,0.5*y_window_box,0.5*z_window_box);
-    window_log = new G4LogicalVolume(window_box,CYGNOMaterials->Material("Quartz"),"window_log",0,0,0) ;
-
-
-
-    ////Camera shielding
-    //box
-    G4double x_camera_shield_box = 44.9*mm;
-    G4double y_camera_shield_box = 1020*mm;
-    G4double z_camera_shield_box = 1020*mm;
-    G4Box* camera_shield_box = new G4Box("camera_shield_box_solid",0.5*x_camera_shield_box,0.5*y_camera_shield_box,0.5*z_camera_shield_box);
+    
     G4double tolerance = 1*mm;
-    //holes
-    G4Tubs* camera_shield_hole = new G4Tubs("camera_shield_hole_solid",0.,0.5*diam_camera_lens+tolerance,0.5*z_camera_lens,0.*deg,360.*deg); 
-    G4RotationMatrix* rotholes = rotlens;
-    G4ThreeVector trhole0(0.,0.,0.);
-    G4ThreeVector trhole1(0.,0.,-354*mm);
-    G4ThreeVector trhole2(0.,0.,354*mm);
-    G4ThreeVector trhole3(0.,-354*mm,0.);
-    G4ThreeVector trhole4(0.,-354*mm,-354*mm);
-    G4ThreeVector trhole5(0.,-354*mm,354*mm);
-    G4ThreeVector trhole6(0.,354*mm,0.);
-    G4ThreeVector trhole7(0.,354*mm,-354*mm);
-    G4ThreeVector trhole8(0.,354*mm,354*mm);
-    //subtraction of holes
-    G4SubtractionSolid* camera_shield = new G4SubtractionSolid("camera_shield_solid", camera_shield_box, camera_shield_hole, rotholes, trhole0);
-    camera_shield = new G4SubtractionSolid("camera_shield_solid", camera_shield, camera_shield_hole, rotholes, trhole1);
-    camera_shield = new G4SubtractionSolid("camera_shield_solid", camera_shield, camera_shield_hole, rotholes, trhole2);
-    camera_shield = new G4SubtractionSolid("camera_shield_solid", camera_shield, camera_shield_hole, rotholes, trhole3);
-    camera_shield = new G4SubtractionSolid("camera_shield_solid", camera_shield, camera_shield_hole, rotholes, trhole4);
-    camera_shield = new G4SubtractionSolid("camera_shield_solid", camera_shield, camera_shield_hole, rotholes, trhole5);
-    camera_shield = new G4SubtractionSolid("camera_shield_solid", camera_shield, camera_shield_hole, rotholes, trhole6);
-    camera_shield = new G4SubtractionSolid("camera_shield_solid", camera_shield, camera_shield_hole, rotholes, trhole7);
-    camera_shield = new G4SubtractionSolid("camera_shield_solid", camera_shield, camera_shield_hole, rotholes, trhole8);
-    //FIXME set to Air for external simulations for consistency with old simulation
-    camera_shield_log = new G4LogicalVolume(camera_shield,CYGNOMaterials->Material("Cu"),"camera_shield_log",0,0,0) ;
-    //camera_shield_log = new G4LogicalVolume(camera_shield,CYGNOMaterials->Material("Air"),"camera_shield_log",0,0,0) ;
-
+    
 
     //**********************************************************************
     // ********* CYGNO volumes form CADMesh *****************************
     //**********************************************************************
     
-    char namestl[50];
-    sprintf(namestl,"%s/shell.stl",CYGNOGeomPath.c_str());
-    G4cout << namestl << G4endl;
-    //CADMesh * mesh_shell = new CADMesh("../geometry/v2/shell.stl");    
-    ifstream infile(CYGNOGeomPath.c_str());
-    if (infile.good())
-    	mesh_shell = new CADMesh(namestl);    
-    //namestl = "camera_carter.stl";
-    sprintf(namestl,"%s/camera_carter.stl",CYGNOGeomPath.c_str());
-    G4cout << namestl << G4endl;
-    if (infile.good())
-    	mesh_camera_carter = new CADMesh(namestl);
-    //namestl = "cameras.stl";    
-    sprintf(namestl,"%s/cameras.stl",CYGNOGeomPath.c_str());
-    G4cout << namestl << G4endl;
-    if (infile.good())
-      mesh_camera = new CADMesh(namestl);    
-    //CADMesh * mesh_window = new CADMesh("../geometry/v1/glass_windows.stl");  
-    //namestl = "FC_support.stl";  
-    sprintf(namestl,"%s/FC_support.stl",CYGNOGeomPath.c_str());
-    G4cout << namestl << G4endl;
-    if (infile.good())
-      mesh_fc_support = new CADMesh(namestl);
-    //namestl = "turns_support.stl";    
-    sprintf(namestl,"%s/turns_support.stl",CYGNOGeomPath.c_str());
-    G4cout << namestl << G4endl;
-    if (infile.good())
-      mesh_turns_support = new CADMesh(namestl);
-    //namestl = "field_cage.stl";    
-    sprintf(namestl,"%s/field_cage.stl",CYGNOGeomPath.c_str());
-    G4cout << namestl << G4endl;
-    if (infile.good())
-      mesh_field_cage = new CADMesh(namestl);
-    //namestl = "gem_frame.stl";    
-    sprintf(namestl,"%s/gem_frame.stl",CYGNOGeomPath.c_str());
-    G4cout << namestl << G4endl;
-    if (infile.good())
-      mesh_gem_support = new CADMesh(namestl);    
-    sprintf(namestl,"%s/gem_structure.stl",CYGNOGeomPath.c_str());
-    G4cout << namestl << G4endl;
-    if (infile.good())
-      mesh_gem_structure = new CADMesh(namestl);    
-    //namestl = "gem.stl";
-    sprintf(namestl,"%s/gem.stl",CYGNOGeomPath.c_str());
-    G4cout << namestl << G4endl;
-    if (infile.good())
-      mesh_gem = new CADMesh(namestl);
-    //namstl = "cathode_frame.stl";    
-    sprintf(namestl,"%s/cathode_frame.stl",CYGNOGeomPath.c_str());
-    G4cout << namestl << G4endl;
-    if (infile.good())
-      mesh_cathode_frame = new CADMesh(namestl);
-    //namestl = "cathode.stl";   
-    sprintf(namestl,"%s/cathode.stl",CYGNOGeomPath.c_str());
-    G4cout << namestl << G4endl;
-    if (infile.good())
-      mesh_cathode = new CADMesh(namestl);   
+    // CAD geometry is optional, as in the original analytic-gas mode.
+    std::error_code pathError;
+    fUseCADGeometry = std::filesystem::is_directory(CYGNOGeomPath.c_str(), pathError);
+    // Identify the two supported layouts by their distinct component files.
+    fUseV4Geometry = fUseCADGeometry &&
+        (std::filesystem::exists(CYGNOGeomPath + std::string("/N66.stl")) ||
+         std::filesystem::exists(CYGNOGeomPath + std::string("/GasBoundary.stl")));
+    if (fUseCADGeometry) {
+      G4cout << "Geometry mode: CAD " << (fUseV4Geometry ? "v4" : "v3")
+             << " (" << CYGNOGeomPath << ")" << G4endl;
+      // An existing CAD directory must be complete. Check before costly imports.
+      const std::vector<G4String> required = fUseV4Geometry
+          ? std::vector<G4String>{"N66.stl", "FieldCage.stl", "GEM.stl",
+              "Cu_radiopure.stl", "Cu_nonradiopure.stl", "PEBase.stl", "PMMA.stl",
+              "GasBoundary.stl", "PMT.stl", "PMT_socket.stl"}
+          : std::vector<G4String>{"FCSupport.stl", "GemFrame.stl", "FieldCage.stl",
+              "GEM.stl", "InnerShieldCu.stl", "OuterShieldCu.stl", "PEBase.stl", "PMMABox.stl"};
+      for (const auto& filename : required) {
+        const G4String path = CYGNOGeomPath + "/" + filename;
+        if (!std::ifstream(path).good()) {
+          const G4String message = "CAD geometry directory exists, but a required mesh is missing: " + path;
+          G4Exception("CYGNODetectorConstruction::Construct", "CYGNO_CADMesh",
+                      FatalException, message.c_str());
+        }
+      }
+      auto loadMesh = [this](const G4String& filename) {
+        const G4String path = CYGNOGeomPath + "/" + filename;
+        G4cout << path << G4endl;
+        return CADMesh::TessellatedMesh::FromSTL(path);
+      };
+      G4cout << "Memory before loading CAD: " << GetMemoryUsageMB() << " MB" << G4endl;
+      if (fUseV4Geometry) {
+        mesh_N66 = loadMesh("N66.stl");
+      } else {
+        mesh_FCSupport = loadMesh("FCSupport.stl");
+        mesh_GemFrame = loadMesh("GemFrame.stl");
+      }
+      mesh_FieldCage = loadMesh("FieldCage.stl");
+      mesh_GEM = loadMesh("GEM.stl");
+      mesh_InnerShieldCu = loadMesh(fUseV4Geometry ? "Cu_radiopure.stl" : "InnerShieldCu.stl");
+      mesh_OuterShieldCu = loadMesh(fUseV4Geometry ? "Cu_nonradiopure.stl" : "OuterShieldCu.stl");
+      mesh_PEBase = loadMesh("PEBase.stl");
+      mesh_PMMABox = loadMesh(fUseV4Geometry ? "PMMA.stl" : "PMMABox.stl");
+      if (fUseV4Geometry) {
+        mesh_GasBoundary = loadMesh("GasBoundary.stl");
+        mesh_PMT = loadMesh("PMT.stl");
+        mesh_PMTSocket = loadMesh("PMT_socket.stl");
+      }
+      G4cout << "Memory after loading CAD: " << GetMemoryUsageMB() << " MB" << G4endl;
+    } else {
+      G4cout << "Geometry mode: nominal analytic detector; CAD directory unavailable: "
+             << CYGNOGeomPath << G4endl;
+    }
 
-    if (infile.good()){
-      mesh_shell->SetScale(mm);
-      mesh_camera_carter->SetScale(mm);
-      mesh_camera->SetScale(mm);
-      //mesh_window->SetScale(mm);
-      mesh_fc_support->SetScale(mm);
-      mesh_field_cage->SetScale(mm);
-      mesh_gem_support->SetScale(mm);
-      mesh_gem_structure->SetScale(mm);
-      mesh_gem->SetScale(mm);
-      mesh_cathode_frame->SetScale(mm);
-      mesh_cathode->SetScale(mm);
+    //Cathode made of the same GEM material 
+    G4Box* Cathode;
+    const G4bool useNominalDimensions = !fUseCADGeometry || fUseV4Geometry;
+    G4double Cathode_x = (useNominalDimensions ? 52. : 50.)*cm;
+    G4double Cathode_y = (useNominalDimensions ? 82. : 80.)*cm;
+    G4double Cathode_z = 60.*um;       
+    name_phys="Cathode";
+    name_log=name_phys+"_log";
+    name_solid=name_phys+"_solid";
+    Cathode = new G4Box(name_solid,0.5*Cathode_x,0.5*Cathode_y,0.5*Cathode_z);
+    Cathode_log = new G4LogicalVolume(Cathode,CYGNOMaterials->Material("GEM"),name_log,0,0,0);
+
+    if (fUseCADGeometry){
     
+      ////Cathode 
+      //cad_Cathode_solid = mesh_Cathode->GetSolid();
+      //cad_Cathode_logical = new G4LogicalVolume(cad_Cathode_solid, CYGNOMaterials->Material("Cu"), "cad_Cathode_logical");
+      //cad_Cathode_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Cu"));
 
-      //shell
-      cad_shell_solid = mesh_shell->TessellatedMesh();
-      cad_shell_logical = new G4LogicalVolume(cad_shell_solid, CYGNOMaterials->Material("Perspex"), "cad_shell_logical");
-      cad_shell_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Perspex"));
+
+      if (fUseV4Geometry) {
+        // Combined field-cage supports and GEM frames.
+        cad_N66_solid = mesh_N66->GetSolid();
+        cad_N66_logical = new G4LogicalVolume(cad_N66_solid,
+            CYGNOMaterials->Material("Nylon66"), "cad_N66_logical");
+        cad_N66_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Perspex"));
+      } else {
+        cad_FCSupport_solid = mesh_FCSupport->GetSolid();
+        cad_FCSupport_logical = new G4LogicalVolume(cad_FCSupport_solid,
+            CYGNOMaterials->Material("Nylon66"), "cad_FCSupport_logical");
+        cad_FCSupport_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Perspex"));
+        cad_GemFrame_solid = mesh_GemFrame->GetSolid();
+        cad_GemFrame_logical = new G4LogicalVolume(cad_GemFrame_solid,
+            CYGNOMaterials->Material("Nylon66"), "cad_GemFrame_logical");
+        cad_GemFrame_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Perspex"));
+      }
+
+      //FIeldCage
+      cad_FieldCage_solid = mesh_FieldCage->GetSolid();
+      cad_FieldCage_logical = new G4LogicalVolume(cad_FieldCage_solid, CYGNOMaterials->Material("FieldCage"), "cad_FieldCage_logical", 0, 0, 0);
+      cad_FieldCage_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Perspex"));
+ 
+
+      //GEM  
+      cad_GEM_solid = mesh_GEM->GetSolid();
+      cad_GEM_logical = new G4LogicalVolume(cad_GEM_solid, CYGNOMaterials->Material("GEM"), "cad_GEM_logical", 0, 0, 0);
+      cad_GEM_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Cu"));
+
+      //InnerShield Cu
+      cad_InnerShieldCu_solid = mesh_InnerShieldCu->GetSolid();
+      cad_InnerShieldCu_logical = new G4LogicalVolume(cad_InnerShieldCu_solid, CYGNOMaterials->Material("Cu"), "cad_InnerShieldCu_logical", 0, 0, 0);
+      cad_InnerShieldCu_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Cu"));
 
 
-      //camera carter
-      cad_camera_carter_solid = mesh_camera_carter->TessellatedMesh();
-      cad_camera_carter_logical = new G4LogicalVolume(cad_camera_carter_solid, CYGNOMaterials->Material("Perspex"), "cad_camera_carter_logical", 0, 0, 0);
-      //cad_camera_carter_logical->SetVisAttributes(CYGNOMaterials->VisAttributes(cad_camera_carter_logical->GetMaterial()->GetName()));
-      cad_camera_carter_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Perspex"));
+      //OuterShield Cu
+      cad_OuterShieldCu_solid = mesh_OuterShieldCu->GetSolid();
+      cad_OuterShieldCu_logical = new G4LogicalVolume(cad_OuterShieldCu_solid, CYGNOMaterials->Material("Cu"), "cad_OuterShieldCu_logical", 0, 0, 0); 
+      cad_OuterShieldCu_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Cu"));
+      
+        
+      //PEbase
+      cad_PEBase_solid = mesh_PEBase->GetSolid();
+      cad_PEBase_logical = new G4LogicalVolume(cad_PEBase_solid, CYGNOMaterials->Material("PE"), "cad_PEBase_logical", 0, 0, 0);
+      cad_PEBase_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("PE"));
+        
+      //PMMABox
+      cad_PMMABox_solid = mesh_PMMABox->GetSolid();
+      cad_PMMABox_logical = new G4LogicalVolume(cad_PMMABox_solid, CYGNOMaterials->Material("Perspex"), "cad_PMMABox_logical", 0, 0, 0);
+      cad_PMMABox_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Perspex"));
 
-      //------- NOT PLACED, used cameras with simple geant volumes ---------
-      //cameras
-      cad_cameras_all_solid = mesh_camera->TessellatedMesh();
-      cad_cameras_all_logical = new G4LogicalVolume(cad_cameras_all_solid, CYGNOMaterials->Material("Camera"), "cad_cameras_all_logical", 0, 0, 0);
-      //cad_cameras_all_logical->SetVisAttributes(CYGNOMaterials->VisAttributes(cad_cameras_all_logical->GetMaterial()->GetName()));
-      cad_cameras_all_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Camera"));
-      //----------------------------------------------------------------------
+      if (fUseV4Geometry) {
+        // 16 PMTs and their socket assemblies, each mesh holding all 16 bodies.
+        cad_PMT_solid = mesh_PMT->GetSolid();
+        cad_PMT_logical = new G4LogicalVolume(cad_PMT_solid,
+            CYGNOMaterials->Material("PMT"), "cad_PMT_logical");
+        cad_PMT_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("PMT"));
+        cad_PMTSocket_solid = mesh_PMTSocket->GetSolid();
+        cad_PMTSocket_logical = new G4LogicalVolume(cad_PMTSocket_solid,
+            CYGNOMaterials->Material("PMTSocket"), "cad_PMTSocket_logical");
+        cad_PMTSocket_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("PMT"));
+      }
 
-      //window
-      //cad_window_solid = mesh_window->TessellatedMesh();
-      //cad_window_logical = new G4LogicalVolume(cad_window_solid, CYGNOMaterials->Material("Silica"), "cad_window_logical", 0, 0, 0);
     }
   
-    //TPC gas
-    G4double TPC_x = 1248.*mm;
-    G4double TPC_y = 1258.*mm;
-    G4double TPC_z = 1310.*mm;
-      
-    name_phys="TPC";
-    name_log=name_phys+"_log";
-    name_solid=name_phys+"_solid";
-    G4Box* TPC_box = new G4Box(name_solid,0.5*TPC_x,0.5*TPC_y,0.5*TPC_z);
-    TPC_log = new G4LogicalVolume(TPC_box,CYGNOMaterials->Material("CYGNO_gas"),name_log,0,0,0);
-    
-    //CYGNO fiducial gas
-    G4double CYGNO_x = 510.*mm;
-    G4double CYGNO_y = 1020.*mm;
-    G4double CYGNO_z = 1020.*mm;
-      
-    name_phys="CYGNO";
-    name_log=name_phys+"_log";
-    name_solid=name_phys+"_solid";
-    G4Box* CYGNO_box = new G4Box(name_solid,0.5*CYGNO_x,0.5*CYGNO_y,0.5*CYGNO_z);
-    CYGNO_log = new G4LogicalVolume(CYGNO_box,CYGNOMaterials->Material("CYGNO_gas"),name_log,0,0,0);
-    //CYGNO_log->SetVisAttributes(CYGNOMaterials->VisAttributes(CYGNO_log->GetMaterial()->GetName()));
-    CYGNO_log->SetVisAttributes(CYGNOMaterials->VisAttributes("CYGNO_gas"));
+    G4RotationMatrix new_cad_rotation;
+    new_cad_rotation.rotateX(-90.*deg);
+    const G4Transform3D new_cad_transform(
+        new_cad_rotation, G4ThreeVector(0., 0., 1.39874923*mm));
 
-    if (infile.good()){
-      //fc support
-      cad_fc_support_solid = mesh_fc_support->TessellatedMesh();
-      cad_fc_support_logical = new G4LogicalVolume(cad_fc_support_solid, CYGNOMaterials->Material("Perspex"), "cad_fc_support_logical", 0, 0, 0);
-      //cad_fc_support_logical->SetVisAttributes(CYGNOMaterials->VisAttributes(cad_fc_support_logical->GetMaterial()->GetName()));
-      cad_fc_support_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Perspex"));
- 
-      //turns support
-      cad_turns_support_solid = mesh_turns_support->TessellatedMesh();
-      cad_turns_support_logical = new G4LogicalVolume(cad_turns_support_solid, CYGNOMaterials->Material("Perspex"), "cad_turns_support_logical", 0, 0, 0);
-      //cad_turns_support_logical->SetVisAttributes(CYGNOMaterials->VisAttributes(cad_turns_support_logical->GetMaterial()->GetName()));
-      cad_turns_support_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Perspex"));
+    G4VSolid* gas_solid = nullptr;
+    G4VSolid* active_positive = nullptr;
+    G4VSolid* active_negative = nullptr;
+    G4double CYGNO_x = (useNominalDimensions ? 500. : 484.)*mm;
+    G4double CYGNO_y = (useNominalDimensions ? 800. : 784.)*mm;
+    G4double CYGNO_z = (useNominalDimensions ? 510. : 470.)*mm;
+    if (fUseV4Geometry) {
+      // Gas follows the main PMMA wall/cover boundary; material daughters displace it.
+      auto* gas_cad_solid = new G4SubtractionSolid("TPC_cad_solid",
+          mesh_GasBoundary->GetSolid(), cad_PMMABox_solid);
+      gas_solid = new G4DisplacedSolid("TPC_solid", gas_cad_solid, new_cad_transform);
+      // Use the loaded material solids directly, so a changed support cannot
+      // leave stale sensitive-gas cuts or create tessellation overlaps.
+      const auto make_active = [&](const G4String& name, G4double centre_z) {
+        auto* box = new G4Box(name+"_box", CYGNO_x/2., CYGNO_y/2., CYGNO_z/2.);
+        const G4Transform3D material_transform(new_cad_rotation,
+            G4ThreeVector(470.*mm, 0., -centre_z));
+        auto* without_n66 = new G4SubtractionSolid(name+"_without_N66",
+            box, cad_N66_solid, material_transform);
+        return new G4SubtractionSolid(name, without_n66,
+            cad_FieldCage_solid, material_transform);
+      };
+      const G4double active_centre = CYGNO_z/2. + Cathode_z/2.;
+      active_positive = make_active("CYGNO_solid", active_centre);
+      active_negative = make_active("CYGNO_negative_solid", -active_centre);
+    } else {
+      // Nominal gas envelope; the detailed PMMA cavity requires CAD mode.
+      gas_solid = new G4Box("TPC_solid", (fUseCADGeometry ? 320. : 330.)*mm,
+                              460.*mm, (fUseCADGeometry ? 530. : 524.)*mm);
+      active_positive = new G4Box("CYGNO_solid", CYGNO_x/2., CYGNO_y/2., CYGNO_z/2.);
+      active_negative = active_positive;
 
-      //field cage  
-      cad_field_cage_solid = mesh_field_cage->TessellatedMesh();
-      cad_field_cage_logical = new G4LogicalVolume(cad_field_cage_solid, CYGNOMaterials->Material("Cu"), "cad_field_cage_logical", 0, 0, 0);
-      //cad_field_cage_logical->SetVisAttributes(CYGNOMaterials->VisAttributes(cad_field_cage_logical->GetMaterial()->GetName()));
-      cad_field_cage_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Cu"));
-
-      //GEM support
-      cad_gem_support_solid = mesh_gem_support->TessellatedMesh();
-      cad_gem_support_logical = new G4LogicalVolume(cad_gem_support_solid, CYGNOMaterials->Material("Perspex"), "cad_gem_support_logical", 0, 0, 0);
-      //cad_gem_support_logical->SetVisAttributes(CYGNOMaterials->VisAttributes(cad_gem_support_logical->GetMaterial()->GetName()));
-      cad_gem_support_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Perspex"));
-      
-      //GEM structure support
-      cad_gem_structure_solid = mesh_gem_structure->TessellatedMesh();
-      cad_gem_structure_logical = new G4LogicalVolume(cad_gem_structure_solid, CYGNOMaterials->Material("Perspex"), "cad_gem_structure_logical", 0, 0, 0);
-      cad_gem_structure_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Perspex"));
-
-
-      //GEM
-      cad_gem_solid = mesh_gem->TessellatedMesh();
-      cad_gem_logical = new G4LogicalVolume(cad_gem_solid, CYGNOMaterials->Material("GEM"), "cad_gem_logical", 0, 0, 0); //GEM material is an effective material of kapton + copper 
-      //cad_gem_logical->SetVisAttributes(CYGNOMaterials->VisAttributes(cad_gem_logical->GetMaterial()->GetName()));
-      
-      //cathode frame
-      cad_cathode_frame_solid = mesh_cathode_frame->TessellatedMesh();
-      cad_cathode_frame_logical = new G4LogicalVolume(cad_cathode_frame_solid, CYGNOMaterials->Material("Cu"), "cad_cathode_frame_logical", 0, 0, 0);
-      //cad_cathode_frame_logical->SetVisAttributes(CYGNOMaterials->VisAttributes(cad_cathode_frame_logical->GetMaterial()->GetName()));
-      cad_cathode_frame_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Cu"));
-      
-      //cathode frame
-      cad_cathode_solid = mesh_cathode->TessellatedMesh();
-      cad_cathode_logical = new G4LogicalVolume(cad_cathode_solid, CYGNOMaterials->Material("Cu"), "cad_cathode_logical", 0, 0, 0);
-      cad_cathode_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Cu"));
+      if (!fUseCADGeometry) {
+        // Six placements of this foil reproduce the reviewed STL dimensions.
+        cad_GEM_solid = new G4Box("GEM_foil_solid", 509.*mm/2., 809.*mm/2., 30.*um);
+        cad_GEM_logical = new G4LogicalVolume(cad_GEM_solid,
+            CYGNOMaterials->Material("GEM"), "cad_GEM_logical");
+        cad_GEM_logical->SetVisAttributes(CYGNOMaterials->VisAttributes("Cu"));
+      }
     }
+    TPC_log = new G4LogicalVolume(gas_solid,
+        CYGNOMaterials->Material("CYGNO_gas"), "TPC_log", 0, 0, 0);
 
-    tr_CYGNO_gas_1=G4ThreeVector(0.5*CYGNO_x+1.*mm,0.,0.);	  
-    tr_CYGNO_gas_2=G4ThreeVector(-0.5*CYGNO_x-1.*mm,0.,0.);	  
+    CYGNO_log = new G4LogicalVolume(active_positive,
+        CYGNOMaterials->Material("CYGNO_gas"), "CYGNO_log", 0, 0, 0);
+    CYGNO_negative_log = new G4LogicalVolume(active_negative,
+        CYGNOMaterials->Material("CYGNO_gas"), "CYGNO_negative_log", 0, 0, 0);
 
-    if (CYGNOLab == "LNGS"){
+    //camera lenses
+    G4double lens_diam = 60.*mm;
+    G4double lens_thick = 83.5*mm; //set to have a correct weight
+      
+    name_phys="camera_lens";
+    name_log=name_phys+"_log";
+    name_solid=name_phys+"_solid";
+    G4Tubs* camera_lens = new G4Tubs(name_solid,0.,0.5*lens_diam,0.5*lens_thick,0.*deg,360.*deg);
+    camera_lens_log = new G4LogicalVolume(camera_lens,CYGNOMaterials->Material("Camera"),name_log,0,0,0);
+    
+    //camera body
+    G4double camera_x = 84.*mm;
+    G4double camera_y = 84*mm; 
+    G4double camera_z = 122.3*mm; 
+      
+    name_phys="camera";
+    name_log=name_phys+"_log";
+    name_solid=name_phys+"_solid";
+    G4Box* camera = new G4Box(name_solid,0.5*camera_x,0.5*camera_y,0.5*camera_z);
+    camera_log = new G4LogicalVolume(camera,CYGNOMaterials->Material("Camera"),name_log,0,0,0);
+
+
+   if (CYGNOLab == "LNGS"){
 	tr+=G4ThreeVector(0.,-1*size_Laboratory.y()+size_Shielding.y(),size_Laboratory.z()-10*m);
 	tr_cad+=G4ThreeVector(0.,1.0*m-1*size_Laboratory.y()+size_Shielding.y(),size_Laboratory.z()-10*m);	  
     
@@ -647,150 +687,125 @@ G4VPhysicalVolume* CYGNODetectorConstruction::Construct()
         AirBox_phys = new G4PVPlacement(G4Transform3D(rot,tr), AirBox_log, "AirBox", Shield3_log, false, 0,true); 
     
     }
-    G4ThreeVector  size;
+
+
+////FIXME remove step limiter    
+//    G4double maxStep = 10*um;
+//    fStepLimit = new G4UserLimits(maxStep);
+//    CYGNO_log->SetUserLimits(fStepLimit); 
+
+    CYGNO_log->SetVisAttributes(CYGNOMaterials->VisAttributes("CYGNO_gas"));
+    CYGNO_negative_log->SetVisAttributes(CYGNOMaterials->VisAttributes("CYGNO_gas"));
     
-    TPC_phys = new G4PVPlacement(G4Transform3D(rot,tr),
+    //FIXME
+
+    tr_cad=G4ThreeVector(47.*cm,0*cm,0*cm);
+    rot_cad = G4RotationMatrix(0,0,0);
+    rot_cad.rotateX(-90.*deg);
+
+    const G4Transform3D shield_transform = fUseV4Geometry
+        ? new_cad_transform : G4Transform3D(rot_cad,tr_cad);
+    if (fUseCADGeometry){
+      cad_PEBase_physical = new G4PVPlacement(G4Transform3D(rot_cad,tr_cad), 
+        	    cad_PEBase_logical,"cad_PEBase_physical", AirBox_log, false, 0, true); 
+      cad_InnerShieldCu_physical = new G4PVPlacement(shield_transform,
+        	    cad_InnerShieldCu_logical,"cad_InnerShieldCu_physical", AirBox_log, false, 0, true);
+      cad_OuterShieldCu_physical = new G4PVPlacement(shield_transform,
+        	    cad_OuterShieldCu_logical,"cad_OuterShieldCu_physical", AirBox_log, false, 0, true);
+      cad_PMMABox_physical = new G4PVPlacement(shield_transform,
+        	    cad_PMMABox_logical,"cad_PMMABox_physical", AirBox_log, false, 0, true); 
+      if (fUseV4Geometry) {
+        // Same frame as the copper and PMMA; the PMT heads touch the PMMA windows.
+        cad_PMT_physical = new G4PVPlacement(new_cad_transform,
+            cad_PMT_logical, "cad_PMT_physical", AirBox_log, false, 0, true);
+        cad_PMTSocket_physical = new G4PVPlacement(new_cad_transform,
+            cad_PMTSocket_logical, "cad_PMTSocket_physical", AirBox_log, false, 0, true);
+      }
+    }
+    tr=G4ThreeVector(0.,0.,0.);
+    //FIXME
+    TPC_phys = new G4PVPlacement(G4Transform3D(rot, tr),
       	    TPC_log,"TPC_gas", AirBox_log, false, 0, true);
-    CYGNO_phys = new G4PVPlacement(G4Transform3D(rot,tr_CYGNO_gas_1),
-      	    CYGNO_log,"CYGNO_gas", TPC_log, false, 0, true);
-    CYGNO_phys = new G4PVPlacement(G4Transform3D(rot,tr_CYGNO_gas_2),
-  		    CYGNO_log,"CYGNO_gas", TPC_log, false, 1, true);
     
-    if (infile.good()){
-      cad_shell_physical = new G4PVPlacement(G4Transform3D(rot,tr), 
-  		    cad_shell_logical,"cad_shell_physical", AirBox_log, false, 0, true);
-      cad_camera_carter_physical = new G4PVPlacement(G4Transform3D(rot,tr), 
-  		    cad_camera_carter_logical,"cad_camera_carter_physical", AirBox_log, false, 0, true);
-     // cad_cameras_all_physical = new G4PVPlacement(G4Transform3D(rot,tr), 
-    //	    cad_cameras_all_logical,"cad_cameras_all_physical", AirBox_log, false, 0, true);
-  //    //cad_window_physical = new G4PVPlacement(G4Transform3D(rot_cad,tr_cad), 
-  ////		    cad_window_logical,"cad_window_physical", Laboratory_log, false, 0, true);
-         
-      tr=G4ThreeVector(0.,0.,0.);
-      tr_cad=G4ThreeVector(0.,0.,0.);
-      rot = G4RotationMatrix();
-      cad_fc_support_physical = new G4PVPlacement(G4Transform3D(rot,tr), 
-  		    cad_fc_support_logical,"cad_fc_support_physical", TPC_log, false, 0, true);
-      cad_turns_support_physical = new G4PVPlacement(G4Transform3D(rot,tr), 
-  		    cad_turns_support_logical,"cad_turns_support_physical", TPC_log, false, 0, true);
-      cad_field_cage_physical = new G4PVPlacement(G4Transform3D(rot,tr), 
-  		    cad_field_cage_logical,"cad_field_cage_physical", TPC_log, false, 0, true);
-      cad_gem_support_physical = new G4PVPlacement(G4Transform3D(rot,tr), 
-  		    cad_gem_support_logical,"cad_gem_support_physical", TPC_log, false, 0, true);
-      cad_gem_structure_physical = new G4PVPlacement(G4Transform3D(rot,tr), 
-  		    cad_gem_structure_logical,"cad_gem_structure_physical", TPC_log, false, 0, true);
-      cad_gem_physical = new G4PVPlacement(G4Transform3D(rot,tr), 
-  		    cad_gem_logical,"cad_gem_physical", TPC_log, false, 0, true);
-      cad_cathode_frame_physical = new G4PVPlacement(G4Transform3D(rot,tr), 
-  		    cad_cathode_frame_logical,"cad_cathode_frame_physical", TPC_log, false, 0, true);
-      cad_cathode_physical = new G4PVPlacement(G4Transform3D(rot,tr), 
-  		    cad_cathode_logical,"cad_cathode_physical", TPC_log, false, 0, true);
+    const G4double cathodeGap = useNominalDimensions ? 0.5*Cathode_z : 10.*mm;
+    tr_CYGNO_gas_1= G4ThreeVector(0.,0.,0.5*CYGNO_z+cathodeGap);
+    tr_CYGNO_gas_2= G4ThreeVector(0.,0.,-0.5*CYGNO_z-cathodeGap);
+    CYGNO_phys = new G4PVPlacement(G4Transform3D(rot,tr_CYGNO_gas_1), CYGNO_log,"CYGNO_gas", TPC_log, false, 0, true);
+    CYGNO_phys = new G4PVPlacement(G4Transform3D(rot,tr_CYGNO_gas_2), CYGNO_negative_log,"CYGNO_gas", TPC_log, false, 1, true);
+
+    //camera lens
+    tr_camera_lens_L0 = G4ThreeVector(0.,265.*mm,-1200.*mm);
+    tr_camera_lens_L1 = G4ThreeVector(0.,0.,-1200.*mm);
+    tr_camera_lens_L2 = G4ThreeVector(0.,-265.*mm,-1200.*mm);
+    tr_camera_lens_R0 = G4ThreeVector(0.,265.*mm,1200.*mm);
+    tr_camera_lens_R1 = G4ThreeVector(0.,0.,1200.*mm);
+    tr_camera_lens_R2 = G4ThreeVector(0.,-265.*mm,1200.*mm);
+ 
+    camera_lens_phys = new G4PVPlacement(G4Transform3D(rot,tr_camera_lens_L0), camera_lens_log,"camera_lens_L", AirBox_log, false, 0, true);
+    camera_lens_phys = new G4PVPlacement(G4Transform3D(rot,tr_camera_lens_L1), camera_lens_log,"camera_lens_L", AirBox_log, false, 1, true);
+    camera_lens_phys = new G4PVPlacement(G4Transform3D(rot,tr_camera_lens_L2), camera_lens_log,"camera_lens_L", AirBox_log, false, 2, true);
+    camera_lens_phys = new G4PVPlacement(G4Transform3D(rot,tr_camera_lens_R0), camera_lens_log,"camera_lens_R", AirBox_log, false, 0, true);
+    camera_lens_phys = new G4PVPlacement(G4Transform3D(rot,tr_camera_lens_R1), camera_lens_log,"camera_lens_R", AirBox_log, false, 1, true);
+    camera_lens_phys = new G4PVPlacement(G4Transform3D(rot,tr_camera_lens_R2), camera_lens_log,"camera_lens_R", AirBox_log, false, 2, true);
+   
+
+    //camera
+    tr_camera_L0 = G4ThreeVector(0.,265.*mm,-1200.*mm-0.5*camera_z-0.5*lens_thick);
+    tr_camera_L1 = G4ThreeVector(0.,0.,-1200.*mm-0.5*camera_z-0.5*lens_thick);
+    tr_camera_L2 = G4ThreeVector(0.,-265.*mm,-1200.*mm-0.5*camera_z-0.5*lens_thick);
+    tr_camera_R0 = G4ThreeVector(0.,265.*mm,1200.*mm+0.5*camera_z+0.5*lens_thick);
+    tr_camera_R1 = G4ThreeVector(0.,0.,1200.*mm+0.5*camera_z+0.5*lens_thick);
+    tr_camera_R2 = G4ThreeVector(0.,-265.*mm,1200.*mm+0.5*camera_z+0.5*lens_thick);
+    
+    camera_phys = new G4PVPlacement(G4Transform3D(rot,tr_camera_L0), camera_log,"camera_L", AirBox_log, false, 0, true);
+    camera_phys = new G4PVPlacement(G4Transform3D(rot,tr_camera_L1), camera_log,"camera_L", AirBox_log, false, 1, true);
+    camera_phys = new G4PVPlacement(G4Transform3D(rot,tr_camera_L2), camera_log,"camera_L", AirBox_log, false, 2, true);
+    camera_phys = new G4PVPlacement(G4Transform3D(rot,tr_camera_R0), camera_log,"camera_R", AirBox_log, false, 0, true);
+    camera_phys = new G4PVPlacement(G4Transform3D(rot,tr_camera_R1), camera_log,"camera_R", AirBox_log, false, 1, true);
+    camera_phys = new G4PVPlacement(G4Transform3D(rot,tr_camera_R2), camera_log,"camera_R", AirBox_log, false, 2, true);
+
+    tr=G4ThreeVector(0.,0.,0.);
+    rot = G4RotationMatrix();
+    Cathode_phys = new G4PVPlacement(G4Transform3D(rot,tr), Cathode_log,"Cathode", TPC_log, false, 0, true);
+    if (!fUseCADGeometry) {
+      const G4double gemThickness = 60.*um;
+      const G4double gemGap = 2.*mm;
+      int copy = 0;
+      for (const int side : {-1, 1}) {
+        for (int layer=0; layer<3; ++layer) {
+          const G4double z = side*(Cathode_z/2. + CYGNO_z
+              + gemThickness/2. + layer*(gemThickness+gemGap));
+          cad_GEM_physical = new G4PVPlacement(
+              G4Transform3D(rot,G4ThreeVector(0.,0.,z)), cad_GEM_logical,
+              "cad_GEM_physical", TPC_log, false, copy++, true);
+        }
+      }
+    }
+    if (fUseCADGeometry){
+      cad_FieldCage_physical = new G4PVPlacement(G4Transform3D(rot_cad,tr_cad), 
+        	    cad_FieldCage_logical,"cad_FieldCage_physical", TPC_log, false, 0, true);
+      if (fUseV4Geometry) {
+        cad_N66_physical = new G4PVPlacement(G4Transform3D(rot_cad,tr_cad),
+            cad_N66_logical,"cad_N66_physical", TPC_log, false, 0, true);
+      } else {
+        cad_FCSupport_physical = new G4PVPlacement(G4Transform3D(rot_cad,tr_cad),
+            cad_FCSupport_logical,"cad_FCSupport_physical", TPC_log, false, 0, true);
+        cad_GemFrame_physical = new G4PVPlacement(G4Transform3D(rot_cad,tr_cad),
+            cad_GemFrame_logical,"cad_GemFrame_physical", TPC_log, false, 0, true);
+      }
+      cad_GEM_physical = new G4PVPlacement(G4Transform3D(rot_cad,tr_cad), 
+        	    cad_GEM_logical,"cad_GEM_physical", TPC_log, false, 0, true);
     }  
-   
-    G4double ztr_window = 1110*mm; 
-    G4double zmintr_window = -1110*mm; 
-    window_phys = new G4PVPlacement(0,G4ThreeVector(ztr_window,0,0),window_log,"window",AirBox_log, false, 0, true);	
-    window_phys = new G4PVPlacement(0,G4ThreeVector(zmintr_window,0,0),window_log,"window",AirBox_log, false, 1, true);	
+    
+	//camera_phys = new G4PVPlacement(rotcam0,trcam0,camera_log,"camera",AirBox_log, false, 0, true);
+        //camera_lens_phys = new G4PVPlacement(rotlens0,trlens0,camera_lens_log,"camera_lens",AirBox_log, false, 0, true);
 
-    G4double ztr_cam = 1250.*mm; 
-    G4double zmintr_cam = -1250*mm; 
-    G4ThreeVector trcam0(zmintr_cam,0.,0.);
-    G4ThreeVector trcam1(zmintr_cam,0.,-354*mm);
-    G4ThreeVector trcam2(zmintr_cam,0.,354*mm);
-    G4ThreeVector trcam3(zmintr_cam,-354*mm,0.);
-    G4ThreeVector trcam4(zmintr_cam,-354*mm,-354*mm);
-    G4ThreeVector trcam5(zmintr_cam,-354*mm,354*mm);
-    G4ThreeVector trcam6(zmintr_cam,354*mm,0.);
-    G4ThreeVector trcam7(zmintr_cam,354*mm,-354*mm);
-    G4ThreeVector trcam8(zmintr_cam,354*mm,354*mm);
-
-    G4ThreeVector trlens0(zmintr_cam+0.5*x_camera_body+0.5*z_camera_lens,0.,0.);
-    G4ThreeVector trlens1(zmintr_cam+0.5*x_camera_body+0.5*z_camera_lens,0.,-354*mm);
-    G4ThreeVector trlens2(zmintr_cam+0.5*x_camera_body+0.5*z_camera_lens,0.,354*mm);
-    G4ThreeVector trlens3(zmintr_cam+0.5*x_camera_body+0.5*z_camera_lens,-354*mm,0.);
-    G4ThreeVector trlens4(zmintr_cam+0.5*x_camera_body+0.5*z_camera_lens,-354*mm,-354*mm);
-    G4ThreeVector trlens5(zmintr_cam+0.5*x_camera_body+0.5*z_camera_lens,-354*mm,354*mm);
-    G4ThreeVector trlens6(zmintr_cam+0.5*x_camera_body+0.5*z_camera_lens,354*mm,0.);
-    G4ThreeVector trlens7(zmintr_cam+0.5*x_camera_body+0.5*z_camera_lens,354*mm,-354*mm);
-    G4ThreeVector trlens8(zmintr_cam+0.5*x_camera_body+0.5*z_camera_lens,354*mm,354*mm);
-    
-    G4RotationMatrix* rotcam0 = new G4RotationMatrix();
-    G4RotationMatrix* rotlens0 = new G4RotationMatrix();
-    rotlens0->rotateY(90*deg);
-    camera_phys = new G4PVPlacement(rotcam0,trcam0,camera_log,"camera",AirBox_log, false, 0, true);	
-    camera_phys = new G4PVPlacement(rotcam0,trcam1,camera_log,"camera",AirBox_log, false, 1, true);	
-    camera_phys = new G4PVPlacement(rotcam0,trcam2,camera_log,"camera",AirBox_log, false, 2, true);	
-    camera_phys = new G4PVPlacement(rotcam0,trcam3,camera_log,"camera",AirBox_log, false, 3, true);	
-    camera_phys = new G4PVPlacement(rotcam0,trcam4,camera_log,"camera",AirBox_log, false, 4, true);	
-    camera_phys = new G4PVPlacement(rotcam0,trcam5,camera_log,"camera",AirBox_log, false, 5, true);	
-    camera_phys = new G4PVPlacement(rotcam0,trcam6,camera_log,"camera",AirBox_log, false, 6, true);	
-    camera_phys = new G4PVPlacement(rotcam0,trcam7,camera_log,"camera",AirBox_log, false, 7, true);	
-    camera_phys = new G4PVPlacement(rotcam0,trcam8,camera_log,"camera",AirBox_log, false, 8, true);	
-    
-    camera_lens_phys = new G4PVPlacement(rotlens0,trlens0,camera_lens_log,"camera_lens",AirBox_log, false, 0, true);	
-    camera_lens_phys = new G4PVPlacement(rotlens0,trlens1,camera_lens_log,"camera_lens",AirBox_log, false, 1, true);	
-    camera_lens_phys = new G4PVPlacement(rotlens0,trlens2,camera_lens_log,"camera_lens",AirBox_log, false, 2, true);	
-    camera_lens_phys = new G4PVPlacement(rotlens0,trlens3,camera_lens_log,"camera_lens",AirBox_log, false, 3, true);	
-    camera_lens_phys = new G4PVPlacement(rotlens0,trlens4,camera_lens_log,"camera_lens",AirBox_log, false, 4, true);	
-    camera_lens_phys = new G4PVPlacement(rotlens0,trlens5,camera_lens_log,"camera_lens",AirBox_log, false, 5, true);	
-    camera_lens_phys = new G4PVPlacement(rotlens0,trlens6,camera_lens_log,"camera_lens",AirBox_log, false, 6, true);	
-    camera_lens_phys = new G4PVPlacement(rotlens0,trlens7,camera_lens_log,"camera_lens",AirBox_log, false, 7, true);	
-    camera_lens_phys = new G4PVPlacement(rotlens0,trlens8,camera_lens_log,"camera_lens",AirBox_log, false, 8, true);	
-    
-    G4ThreeVector  trcam9(ztr_cam,0.,0.);
-    G4ThreeVector trcam10(ztr_cam,0.,-354*mm);
-    G4ThreeVector trcam11(ztr_cam,0.,354*mm);
-    G4ThreeVector trcam12(ztr_cam,-354*mm,0.);
-    G4ThreeVector trcam13(ztr_cam,-354*mm,-354*mm);
-    G4ThreeVector trcam14(ztr_cam,-354*mm,354*mm);
-    G4ThreeVector trcam15(ztr_cam,354*mm,0.);
-    G4ThreeVector trcam16(ztr_cam,354*mm,-354*mm);
-    G4ThreeVector trcam17(ztr_cam,354*mm,354*mm);
-
-    G4ThreeVector trlens9(ztr_cam -0.5*x_camera_body-0.5*z_camera_lens,0.,0.);
-    G4ThreeVector trlens10(ztr_cam-0.5*x_camera_body-0.5*z_camera_lens,0.,-354*mm);
-    G4ThreeVector trlens11(ztr_cam-0.5*x_camera_body-0.5*z_camera_lens,0.,354*mm);
-    G4ThreeVector trlens12(ztr_cam-0.5*x_camera_body-0.5*z_camera_lens,-354*mm,0.);
-    G4ThreeVector trlens13(ztr_cam-0.5*x_camera_body-0.5*z_camera_lens,-354*mm,-354*mm);
-    G4ThreeVector trlens14(ztr_cam-0.5*x_camera_body-0.5*z_camera_lens,-354*mm,354*mm);
-    G4ThreeVector trlens15(ztr_cam-0.5*x_camera_body-0.5*z_camera_lens,354*mm,0.);
-    G4ThreeVector trlens16(ztr_cam-0.5*x_camera_body-0.5*z_camera_lens,354*mm,-354*mm);
-    G4ThreeVector trlens17(ztr_cam-0.5*x_camera_body-0.5*z_camera_lens,354*mm,354*mm);
-   
-    G4RotationMatrix* rotcam1 = new G4RotationMatrix();
-    //rotcam1->rotateY(180*deg);
-    G4RotationMatrix* rotlens1 = new G4RotationMatrix();
-    rotlens1->rotateY(90.*deg);
-    camera_phys = new G4PVPlacement(rotcam1,trcam9,camera_log,"camera", AirBox_log, false, 9, true);	
-    camera_phys = new G4PVPlacement(rotcam1,trcam10,camera_log,"camera",AirBox_log, false, 10, true);	
-    camera_phys = new G4PVPlacement(rotcam1,trcam11,camera_log,"camera",AirBox_log, false, 11, true);	
-    camera_phys = new G4PVPlacement(rotcam1,trcam12,camera_log,"camera",AirBox_log, false, 12, true);	
-    camera_phys = new G4PVPlacement(rotcam1,trcam13,camera_log,"camera",AirBox_log, false, 13, true);	
-    camera_phys = new G4PVPlacement(rotcam1,trcam14,camera_log,"camera",AirBox_log, false, 14, true);	
-    camera_phys = new G4PVPlacement(rotcam1,trcam15,camera_log,"camera",AirBox_log, false, 15, true);	
-    camera_phys = new G4PVPlacement(rotcam1,trcam16,camera_log,"camera",AirBox_log, false, 16, true);	
-    camera_phys = new G4PVPlacement(rotcam1,trcam17,camera_log,"camera",AirBox_log, false, 17, true);	
-    
-    camera_lens_phys = new G4PVPlacement(rotlens1,trlens9,camera_lens_log,"camera_lens",AirBox_log, false, 9, true);	
-    camera_lens_phys = new G4PVPlacement(rotlens1,trlens10,camera_lens_log,"camera_lens",AirBox_log, false, 10, true);	
-    camera_lens_phys = new G4PVPlacement(rotlens1,trlens11,camera_lens_log,"camera_lens",AirBox_log, false, 11, true);	
-    camera_lens_phys = new G4PVPlacement(rotlens1,trlens12,camera_lens_log,"camera_lens",AirBox_log, false, 12, true);	
-    camera_lens_phys = new G4PVPlacement(rotlens1,trlens13,camera_lens_log,"camera_lens",AirBox_log, false, 13, true);	
-    camera_lens_phys = new G4PVPlacement(rotlens1,trlens14,camera_lens_log,"camera_lens",AirBox_log, false, 14, true);	
-    camera_lens_phys = new G4PVPlacement(rotlens1,trlens15,camera_lens_log,"camera_lens",AirBox_log, false, 15, true);	
-    camera_lens_phys = new G4PVPlacement(rotlens1,trlens16,camera_lens_log,"camera_lens",AirBox_log, false, 16, true);	
-    camera_lens_phys = new G4PVPlacement(rotlens1,trlens17,camera_lens_log,"camera_lens",AirBox_log, false, 17, true);	
-    
-    camera_shield_phys = new G4PVPlacement(0,G4ThreeVector(zmintr_cam+0.5*x_camera_body+0.5*z_camera_lens,0.,0.),camera_shield_log,"camera_shield",AirBox_log,false, 0, true) ;
-    camera_shield_phys = new G4PVPlacement(0,G4ThreeVector(ztr_cam-0.5*x_camera_body-0.5*z_camera_lens,0.,0.),camera_shield_log,"camera_shield",AirBox_log,false, 1, true) ;
-
-    
     //
     //**********************************************************************
     // GLOBAL TRANSLATIONS ***************************************
     G4cout<<"Placement of Laboratory in the World started"<<G4endl;
     
-    tr_Rock=-1*(tr_Laboratory+rot_Laboratory*(tr_cad+rot_cad*(tr_InsideVolume+rot_InsideVolume*(tr_Shielding))));//The shift of Rock_log in the world volume to make the origin be the center of the detector
+    tr_Rock=-1*(tr_Laboratory+rot_Laboratory*(tr+rot_cad*(tr_InsideVolume+rot_InsideVolume*(tr_Shielding))));//The shift of Rock_log in the world volume to make the origin be the center of the detector
 
     G4RotationMatrix rot_check = absrot_Rock*(rot_Laboratory*(rot_cad*(rot_InsideVolume)));  
     name_phys="externalRock";
@@ -802,9 +817,6 @@ G4VPhysicalVolume* CYGNODetectorConstruction::Construct()
 
     G4cout << "The Rock volume has been translated to put the main CYGNO volume in the center of the coordinate system"<< G4endl;
     G4cout<<"Placement of Laboratory in the World ended"<<G4endl;
-    
-    //======= Sensitive detector ========
-    CYGNO_log->SetSensitiveDetector(CYGNOSD);
  
     //======= Save volumes mass and density ======
     
@@ -832,25 +844,48 @@ void CYGNODetectorConstruction::SaveMassAndDensity()
       CYGNOProperties->AddVolumeNameMassAndDensity(Shield3_log);
   }
   CYGNOProperties->AddVolumeNameMassAndDensity(AirBox_log);
-  ifstream infile(CYGNOGeomPath.c_str());
-  if (infile.good()) {
-    CYGNOProperties->AddVolumeNameMassAndDensity(cad_shell_logical);
-    CYGNOProperties->AddVolumeNameMassAndDensity(cad_camera_carter_logical);
-    CYGNOProperties->AddVolumeNameMassAndDensity(cad_cameras_all_logical);
-    CYGNOProperties->AddVolumeNameMassAndDensity(camera_log);
-    CYGNOProperties->AddVolumeNameMassAndDensity(camera_lens_log);
-    CYGNOProperties->AddVolumeNameMassAndDensity(camera_shield_log);
-    CYGNOProperties->AddVolumeNameMassAndDensity(TPC_log);
-    CYGNOProperties->AddVolumeNameMassAndDensity(CYGNO_log);
-    CYGNOProperties->AddVolumeNameMassAndDensity(cad_fc_support_logical);
-    CYGNOProperties->AddVolumeNameMassAndDensity(cad_turns_support_logical);
-    CYGNOProperties->AddVolumeNameMassAndDensity(cad_gem_support_logical);
-    CYGNOProperties->AddVolumeNameMassAndDensity(cad_gem_structure_logical);
-    CYGNOProperties->AddVolumeNameMassAndDensity(cad_gem_logical);
-    CYGNOProperties->AddVolumeNameMassAndDensity(cad_cathode_frame_logical);
-    CYGNOProperties->AddVolumeNameMassAndDensity(cad_cathode_logical);
-    CYGNOProperties->AddVolumeNameMassAndDensity(cad_field_cage_logical);
-    CYGNOProperties->AddVolumeNameMassAndDensity(window_log);
+  CYGNOProperties->AddVolumeNameMassAndDensity(TPC_log);
+  CYGNOProperties->AddVolumeNameMassAndDensity(CYGNO_log);
+  CYGNOProperties->AddVolumeNameMassAndDensity(CYGNO_negative_log);
+  // TPC_log mass alone excludes its same-material sensitive daughters.
+  const G4double totalGasMass = TPC_log->GetMass(true,false)
+      + CYGNO_log->GetMass(true,false) + CYGNO_negative_log->GetMass(true,false);
+  const G4double gasDensity = TPC_log->GetMaterial()->GetDensity();
+  CYGNOProperties->AddVolumeNameMass("TPC_total_gas_mass", totalGasMass);
+  CYGNOProperties->AddVolumeNameDensity("TPC_total_gas_dens", gasDensity);
+  G4cout << "Total chamber gas mass (kg): " << totalGasMass/kg << G4endl;
+  G4cout << "Total chamber gas volume (L): "
+         << totalGasMass/gasDensity/(1000.*cm3) << G4endl;
+  CYGNOProperties->AddVolumeNameMassAndDensity(Cathode_log);
+  if (!fUseCADGeometry) {
+    // The shared analytic logical volume describes one of six physical foils.
+    const G4double gemMass = 6.*cad_GEM_logical->GetMass(true,false);
+    CYGNOProperties->AddVolumeNameMass("cad_GEM_logical_mass", gemMass);
+    CYGNOProperties->AddVolumeNameDensity("cad_GEM_logical_dens",
+        cad_GEM_logical->GetMaterial()->GetDensity());
+    G4cout << "Total GEM foil mass (kg): " << gemMass/kg << G4endl;
+  }
+  CYGNOProperties->AddVolumeNameMassAndDensity(camera_log);
+  CYGNOProperties->AddVolumeNameMassAndDensity(camera_lens_log);
+  if (fUseCADGeometry) {
+    //CYGNOProperties->AddVolumeNameMassAndDensity(cad_Cathode_logical);
+    if (fUseV4Geometry) {
+      CYGNOProperties->AddVolumeNameMassAndDensity(cad_N66_logical);
+    } else {
+      CYGNOProperties->AddVolumeNameMassAndDensity(cad_FCSupport_logical);
+      CYGNOProperties->AddVolumeNameMassAndDensity(cad_GemFrame_logical);
+    }
+    CYGNOProperties->AddVolumeNameMassAndDensity(cad_FieldCage_logical);
+    CYGNOProperties->AddVolumeNameMassAndDensity(cad_GEM_logical);
+    CYGNOProperties->AddVolumeNameMassAndDensity(cad_InnerShieldCu_logical);
+    CYGNOProperties->AddVolumeNameMassAndDensity(cad_OuterShieldCu_logical);
+    CYGNOProperties->AddVolumeNameMassAndDensity(cad_PEBase_logical);
+    CYGNOProperties->AddVolumeNameMassAndDensity(cad_PMMABox_logical);
+    if (fUseV4Geometry) {
+      CYGNOProperties->AddVolumeNameMassAndDensity(cad_PMT_logical);
+      CYGNOProperties->AddVolumeNameMassAndDensity(cad_PMTSocket_logical);
+    }
+  //  CYGNOProperties->AddVolumeNameMassAndDensity(cad_WaterShielding_logical);
   }
 
 //  if ( productionRockThinTube_phys )
@@ -860,6 +895,7 @@ void CYGNODetectorConstruction::SaveMassAndDensity()
   G4cout << "All volume masses and densities saved"<< G4endl;
 }
 
+//FIXME UpdateGeometry() is NOT MT-safe!!!
 void CYGNODetectorConstruction::UpdateGeometry()
 {
 
@@ -869,7 +905,9 @@ void CYGNODetectorConstruction::UpdateGeometry()
 
   //Removing sensitive detectors
   CYGNO_log->SetSensitiveDetector(0);
+  CYGNO_negative_log->SetSensitiveDetector(0);
   CYGNO_log=0;
+  CYGNO_negative_log=0;
 
   //Deleting all the solids, logical and physical objects
   //G4RunManager::GetRunManager()->ReinitializeGeometry(true);
@@ -896,22 +934,24 @@ void CYGNODetectorConstruction::UpdateGeometry()
   Shield3_log=0; 
   AirBox_log=0;
 
-  cad_shell_logical=0;
-  cad_camera_carter_logical=0;
-  cad_cameras_all_logical=0;
+  //cad_Cathode_logical=0;
+  cad_N66_logical=0;
+  cad_FieldCage_logical=0;
+  cad_InnerShieldCu_logical=0;
+  cad_OuterShieldCu_logical=0;
+  //cad_Cathode_logical=0;
+  cad_GEM_logical=0;
+  cad_PEBase_logical=0;
+  cad_PMMABox_logical=0;
+  cad_PMT_logical=nullptr;
+  cad_PMTSocket_logical=nullptr;
+  
   TPC_log=0;
   CYGNO_log=0;
-  cad_fc_support_logical=0;
-  cad_turns_support_logical=0;
-  cad_gem_support_logical=0;
-  cad_gem_logical=0;
-  cad_cathode_frame_logical=0;
-  cad_cathode_logical=0;
-  cad_field_cage_logical=0;
+  CYGNO_negative_log=0;
   camera_log=0;
   camera_lens_log=0;
-  camera_shield_log=0;
-
+  Cathode_log = 0;
 
   InsideVolume_log=0;
   Shielding_log=0;
@@ -929,5 +969,20 @@ void CYGNODetectorConstruction::UpdateGeometryPath(G4String newpath)
 {
   G4cout << "Updating the Geometry path to "<< newpath << G4endl;
   SetGeomPath(newpath); 
+
+}
+
+void CYGNODetectorConstruction::ConstructSDandField()
+{
+  // G4SDManager::GetSDMpointer()->SetVerboseLevel(1);
+
+  //
+  // Sensitive detectors
+  //
+  auto cygnoSD
+    = new CYGNOSensitiveDetector("cygnoSD");
+  G4SDManager::GetSDMpointer()->AddNewDetector(cygnoSD);
+  SetSensitiveDetector("CYGNO_log",cygnoSD);
+  SetSensitiveDetector("CYGNO_negative_log",cygnoSD);
 
 }

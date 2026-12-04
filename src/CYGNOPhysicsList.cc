@@ -39,7 +39,7 @@
 #include "G4EmPenelopePhysics.hh"
 #include "G4EmLowEPPhysics.hh"
 #include "G4EmExtraPhysics.hh"
-#include "G4EmProcessOptions.hh"
+#include "G4EmParameters.hh"
 #include "G4EmStandardPhysicsSS.hh"
 #include "G4EmDNAPhysics_option2.hh"
 #include "G4EmDNAPhysics_option4.hh"
@@ -65,7 +65,6 @@
 #include "G4ParticleDefinition.hh"
 #include "G4SystemOfUnits.hh"
 #include "G4PhysicalConstants.hh"
-#include "G4DataQuestionaire.hh"
 
 #include "G4Cerenkov.hh"
 #include "G4Scintillation.hh"
@@ -78,12 +77,16 @@
 #include "G4OpWLS.hh"
 #include "G4OpticalPhoton.hh"
 #include "G4PhysicsListHelper.hh"
+#include "G4ScreenedNuclearRecoil.hh"
+#include "G4UrbanMscModel.hh"
+#include "G4EmProcessSubType.hh"
 /*
 #include "MyCerenkov.hh"
 #include "MyOpWLS.hh"
 */
 
 #include "CYGNOStepMax.hh"
+#include "G4UnitsTable.hh"
 
 
 G4ThreadLocal G4Cerenkov* CYGNOPhysicsList::fCerenkovProcess = 0;
@@ -144,7 +147,6 @@ CYGNOPhysicsList::CYGNOPhysicsList(G4int verbose, G4String LEN_model, G4String H
   else if ( LEN_model == "LEND" ) 
   {
      RegisterPhysics( new G4HadronElasticPhysicsLEND(verbose,evaluation) );
-     G4DataQuestionaire itt(lend);
   }
   else 
   {
@@ -193,46 +195,49 @@ CYGNOPhysicsList::CYGNOPhysicsList(G4int verbose, G4String LEN_model, G4String H
   //RegisterPhysics( new G4IonQMDPhysics(verbose));  
   //RegisterPhysics( new G4IonElasticPhysics(verbose));
 
-  //Low energy ion
-  auto particleIterator=GetParticleIterator();
-  particleIterator->reset();
-  while( (*particleIterator)() ){
-    G4ParticleDefinition* particle = particleIterator->value();
-    G4ProcessManager* pmanager = particle->GetProcessManager();
-    G4String particleName = particle->GetParticleName();
-    G4String particleType = particle->GetParticleType();
-    G4double charge = particle->GetPDGCharge();
+/* this part is ignored when using option4
+//  //Low energy ion
+//  auto particleIterator=GetParticleIterator();
+//  particleIterator->reset();
+//  while( (*particleIterator)() ){
+//    G4ParticleDefinition* particle = particleIterator->value();
+//    G4ProcessManager* pmanager = particle->GetProcessManager();
+//    G4String particleName = particle->GetParticleName();
+//    G4String particleType = particle->GetParticleType();
+//    G4double charge = particle->GetPDGCharge();
+//
+//    if(particleName == "alpha"      ||
+//             particleName == "deuteron"   ||
+//             particleName == "triton"     ||
+//             particleName == "He3")
+//      {
+//        //multiple scattering
+//        pmanager->AddProcess(new G4hMultipleScattering,-1,1,1);
+//
+//        //ionisation
+//        G4ionIonisation* ionIoni = new G4ionIonisation();
+//        ionIoni->SetEmModel(new G4BetheBlochModel());
+//        ionIoni->SetStepFunction(1e-5, 0.1*um);
+//        pmanager->AddProcess(ionIoni,                   -1, 2, 2);
+//      }
+//    else if (particleName == "GenericIon")
+//      {
+//        // OBJECT may be dynamically created as either a GenericIon or nucleus
+//        // G4Nucleus exists and therefore has particle type nucleus
+//        // genericIon:
+//
+//        //multiple scattering
+//        pmanager->AddProcess(new G4hMultipleScattering,-1,1,1);
+//
+//        //ionisation
+//        G4ionIonisation* ionIoni = new G4ionIonisation();
+//        ionIoni->SetEmModel(new G4IonParametrisedLossModel());
+//        ionIoni->SetStepFunction(1e-5, 0.1*um);
+//        pmanager->AddProcess(ionIoni,                   -1, 2, 2);
+//      }
+//  }
+*/
 
-    if(particleName == "alpha"      ||
-             particleName == "deuteron"   ||
-             particleName == "triton"     ||
-             particleName == "He3")
-      {
-        //multiple scattering
-        pmanager->AddProcess(new G4hMultipleScattering,-1,1,1);
-
-        //ionisation
-        G4ionIonisation* ionIoni = new G4ionIonisation();
-        ionIoni->SetEmModel(new G4BetheBlochModel());
-        ionIoni->SetStepFunction(1e-5, 0.1*um);
-        pmanager->AddProcess(ionIoni,                   -1, 2, 2);
-      }
-    else if (particleName == "GenericIon")
-      {
-        // OBJECT may be dynamically created as either a GenericIon or nucleus
-        // G4Nucleus exists and therefore has particle type nucleus
-        // genericIon:
-
-        //multiple scattering
-        pmanager->AddProcess(new G4hMultipleScattering,-1,1,1);
-
-        //ionisation
-        G4ionIonisation* ionIoni = new G4ionIonisation();
-        ionIoni->SetEmModel(new G4IonParametrisedLossModel());
-        ionIoni->SetStepFunction(1e-5, 0.1*um);
-        pmanager->AddProcess(ionIoni,                   -1, 2, 2);
-      }
-  }
   // Neutron tracking cut --> not by default
   // RegisterPhysics( new G4NeutronTrackingCut(verbose));
 
@@ -243,16 +248,15 @@ CYGNOPhysicsList::CYGNOPhysicsList(G4int verbose, G4String LEN_model, G4String H
 
 
   // Em options  
-  G4EmProcessOptions emOptions;
-  emOptions.SetBuildCSDARange(true);//not really fundamental
-  emOptions.SetDEDXBinningForCSDARange(10*10);//not really fundamental
   //emOptions.SetMaxEnergy(100*GeV);
   //emOptions..SetDEDXBinning(200);
   //emOptions.SetLambdaBinning(200);//TO BE TESTED
   //emOptions.SetDeexcitationActiveRegion(true); //TBC
-  emOptions.SetFluo(true);
-  emOptions.SetAuger(true);
-  emOptions.SetPIXE(true);
+  G4EmParameters* emParameters = G4EmParameters::Instance();
+  emParameters->SetFluo(true);
+  emParameters->SetPixe(true);
+  emParameters->SetAuger(true);
+
 
   defaultCutValue = 0.001*mm;
   cutForGamma     = defaultCutValue;
@@ -286,6 +290,37 @@ void CYGNOPhysicsList::ConstructProcess()
   AddDecay();  
 */
   G4VModularPhysicsList::ConstructProcess();
+  // Screened primary scattering with local target-recoil deposition keeps the
+  // native-step ROOT output affordable. Option4 electronic stopping is retained.
+  auto* screened = new G4ScreenedNuclearRecoil(
+      "ScreenedElastic", "zbl", false, 1.*eV, 0.1*eV);
+  screened->SetMaxEnergyForScattering(100.*MeV);
+  auto* ions = GetParticleIterator();
+  ions->reset();
+  while ((*ions)()) {
+    auto* particle = ions->value();
+    const auto& name = particle->GetParticleName();
+    if (name != "GenericIon" && name != "alpha" && name != "He3" &&
+        name != "proton" && name != "deuteron" && name != "triton") continue;
+    auto* manager = particle->GetProcessManager();
+    auto* processes = manager->GetProcessList();
+    for (G4int i = processes->size()-1; i >= 0; --i) {
+      auto* process = (*processes)[i];
+      if (process->GetProcessName() == "nuclearStopping" ||
+          process->GetProcessSubType() == fMultipleScattering ||
+          process->GetProcessSubType() == fCoulombScattering)
+        manager->RemoveProcess(process);
+    }
+    auto* msc = new G4hMultipleScattering();
+    auto* model = new G4UrbanMscModel();
+    model->SetActivationLowEnergyLimit(100.*MeV);
+    msc->SetEmModel(model);
+    auto* helper = G4PhysicsListHelper::GetPhysicsListHelper();
+    if (!helper->RegisterProcess(msc, particle) ||
+        !helper->RegisterProcess(screened, particle))
+      G4Exception("CYGNOPhysicsList::ConstructProcess", "ScreeningRegistration",
+                  FatalException, "Cannot register screened ion processes");
+  }
   AddStepMax();
   //ConstructOp();
 }
@@ -317,7 +352,7 @@ void CYGNOPhysicsList::ConstructOp()
   fCerenkovProcess->SetTrackSecondariesFirst(true);
   //fCerenkovProcess->SetVerboseLevel(2);
   
-  fScintillationProcess->SetScintillationYieldFactor(1.);
+  // fScintillationProcess->SetScintillationYieldFactor(1.);
   fScintillationProcess->SetTrackSecondariesFirst(true);
 
   // Use Birks Correction in the Scintillation process

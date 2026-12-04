@@ -110,8 +110,6 @@ void CYGNODetectorMaterial::ConstructMaterials(){
     //Camera = FindOrBuildMaterial("G4_Pyrex_Glass");
     Camera = FindOrBuildMaterial("G4_GLASS_PLATE");
 
-
-    
     //lngs rock material definition
     density = 2.71*g/cm3;
     lngsRock = new G4Material(name="LNGSRock",density,ncomponents=7);
@@ -131,35 +129,57 @@ void CYGNODetectorMaterial::ConstructMaterials(){
     Perspex->AddElement(elC, natoms=5);
     Perspex->AddElement(elO, natoms=2);
 
+    // PMTs (Hamamatsu R7378A) and socket assemblies (E2924-500) at the effective
+    // densities that give the measured masses to the solid v4 meshes (16 bodies
+    // each: PMT.stl 346.671 cm3, PMT_socket.stl 378.048 cm3). Weighed: 8 PMTs
+    // 135.3 g; 4 sockets with their 450 mm cables and connectors 290.13 g.
+    // PMTs take the borosilicate composition; sockets (plastic housing and
+    // potting compound) take the acrylic one. The cables are not modelled, so
+    // their mass sits in the socket bodies. Recompute if either mesh changes.
+    PMTMaterial = new G4Material("PMT_R7378A_eff", 16*(135.3*g/8)/(346.671*cm3), ncomponents=1);
+    PMTMaterial->AddMaterial(BSglass, fractionmass=1.);
+    PMTSocketMaterial = new G4Material("PMTSocket_E2924-500_eff", 16*(290.13*g/4)/(378.048*cm3), ncomponents=1);
+    PMTSocketMaterial->AddMaterial(Perspex, fractionmass=1.);
+
+    //Ceramic (for resistors)
+    density = 3.7 * g/cm3;
+    Ceramic = new G4Material (name="Ceramic", density, ncomponents = 2);
+    Ceramic->AddElement (elAl, natoms = 2);
+    Ceramic->AddElement (elO, natoms = 3);
+
 
     // SF6_gas 
 
     density = 156.14*g/m3; //sf6 20 torr
     pressure = 0.0263158*atmosphere; //sf6 20 torr
-    SF6_gas = new G4Material(name="SF6_gas", density, ncomponents=2, kStateGas, temperature,pressure);
+    SF6_gas = new G4Material(name="SF6_gas", density, ncomponents=2, kStateGas, temperature, pressure);
     SF6_gas->AddElement(elS, natoms =1);
     SF6_gas->AddElement(elF, natoms =6);
 
     G4double He_frac = gasHeFrac;
     G4double CF4_frac = gasCF4Frac;
 
+    // He/CF4 gas: molar fractions, NIST molar masses and ideal-gas densities.
+    G4double gasTemperature = 293.15*kelvin;
+    G4double LNGS_pressure = 90000.*pascal;
+
     //He_gas
-    density = 162.488*He_frac*g/m3;
-    pressure = 1*He_frac*atmosphere;
-    He_gas = new G4Material(name="He_gas", density, ncomponents=1, kStateGas, temperature,pressure);
+    density = LNGS_pressure*He_frac*elHe->GetA()/(Avogadro*k_Boltzmann*gasTemperature);
+    pressure = LNGS_pressure * He_frac;
+    He_gas = new G4Material(name="He_gas", density, ncomponents=1, kStateGas, gasTemperature, pressure);
     He_gas->AddElement(elHe, natoms=1);
 
     //CF4_gas
-    density = 3574.736*CF4_frac*g/m3;
-    pressure = 1*CF4_frac*atmosphere;
-    CF4_gas = new G4Material(name="CF4_gas", density, ncomponents=2, kStateGas, temperature, pressure);
+    density = LNGS_pressure*CF4_frac*(elC->GetA()+4.*elF->GetA())/(Avogadro*k_Boltzmann*gasTemperature);
+    pressure = LNGS_pressure * CF4_frac;
+    CF4_gas = new G4Material(name="CF4_gas", density, ncomponents=2, kStateGas, gasTemperature, pressure);
     CF4_gas->AddElement(elC, natoms=1);
     CF4_gas->AddElement(elF, natoms=4);
 
     //CYGNO_gas
     density = He_gas->GetDensity()+CF4_gas->GetDensity();
     pressure = He_gas->GetPressure()+CF4_gas->GetPressure();
-    CYGNO_gas = new G4Material(name="CYGNO_gas", density, ncomponents=2, kStateGas, temperature, pressure);
+    CYGNO_gas = new G4Material(name="CYGNO_gas", density, ncomponents=2, kStateGas, gasTemperature, pressure);
     CYGNO_gas->AddMaterial(He_gas, fractionmass = He_gas->GetDensity()/density*100*perCent);
     CYGNO_gas->AddMaterial(CF4_gas, fractionmass = CF4_gas->GetDensity()/density*100*perCent);
 
@@ -176,7 +196,6 @@ void CYGNODetectorMaterial::ConstructMaterials(){
 
 
     //kapton
-
     density = 1.42*g/cm3;
     Kapton = new G4Material("Kapton", density, ncomponents=4);
     Kapton->AddElement(elC, natoms=22);
@@ -192,7 +211,14 @@ void CYGNODetectorMaterial::ConstructMaterials(){
     GEM->AddMaterial(Kapton, fracMass=0.44);
     GEM->AddMaterial(Cu, fracMass=0.56);
 
+    // Field Cage effective material of 35 um copper strips + 50 um kapton. Strips width 1 cm, gap 1 cm. Take into account holes in kapton 5.5x0.5 cm2 (528 holes per FC side).
+    density = 2.19*g/cm3; //FIXME (density calculated for the CAD model of 100um tickness)
+    FieldCage = new G4Material("FieldCage", density, ncomponents=2);
+    FieldCage->AddMaterial(Kapton, fracMass=0.285);
+    FieldCage->AddMaterial(Cu, fracMass=0.715);
 
+    // Nylon66
+    Nylon66 = man->FindOrBuildMaterial("G4_NYLON-6-6");
     
     Vacuum = new G4Material("Vacuum",1.,massOfMole, density= 1.e-25*g/cm3,kStateGas,temperature, pressure);
     Water  = man->FindOrBuildMaterial("G4_WATER");
@@ -211,6 +237,7 @@ void CYGNODetectorMaterial::ConstructMaterials(){
     VacuumVis = new G4VisAttributes(G4Color(1.,1.,0.4));
     CopperVis = new G4VisAttributes(G4Colour(1.,0.,0.));
     CameraVis = new G4VisAttributes(G4Colour(1.,0.,1.));
+    PMTVis = new G4VisAttributes(G4Colour(0.2,0.4,1.));
     PerspexVis = new G4VisAttributes(G4Colour(0.,1.,1.));
     CYGNOGasVis = new G4VisAttributes(G4Colour(0.,1.,0.));
     //CopperVis->SetForceWireframe(true);
@@ -267,8 +294,12 @@ G4Material* CYGNODetectorMaterial::Material(G4String what)
   if(what == "CYGNO_gas")         material = CYGNO_gas;
   if(what == "Perspex")           material = Perspex;
   if(what == "Camera")            material = Camera;
+  if(what == "PMT")               material = PMTMaterial;
+  if(what == "PMTSocket")         material = PMTSocketMaterial;
   if(what == "Kapton")            material = Kapton;
   if(what == "GEM")               material = GEM;
+  if(what == "FieldCage")         material = FieldCage;
+  if(what == "Nylon66")           material = Nylon66;
  
   return material;
 }
@@ -286,6 +317,7 @@ G4VisAttributes* CYGNODetectorMaterial::VisAttributes(G4String what)
   if(what == "LNGSRock")      vis = LNGSRockVis;
   if(what == "Concrete")      vis = ConcreteVis;
   if(what == "Camera")        vis = CameraVis;
+  if(what == "PMT")           vis = PMTVis;
   if(what == "CYGNO_gas")     vis = CYGNOGasVis;
   return vis;
 }

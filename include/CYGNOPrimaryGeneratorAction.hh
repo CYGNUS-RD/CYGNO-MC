@@ -25,14 +25,18 @@ class CYGNOPrimaryGeneratorAction : public G4VUserPrimaryGeneratorAction
   void SetEnergy(G4double ene) {particle_energy = ene;}
   G4double GetEnergy() {return particle_energy;}
 
+  void SetFillNtuple(bool fill) { fFillNtuple = fill; }
+  bool GetFillNtuple() const { return fFillNtuple; }
+
   private:
   G4GeneralParticleSource* particleGun;
   CYGNODetectorConstruction* myDetector;
   G4int n_particle;
   G4double particle_energy;
+
+  bool fFillNtuple = true;
+  G4double energy_pri;
  
-  G4ThreeVector position;
-//  CYGNOPrimaryGeneratorActionMessenger* fMessenger;
 };
 
 #endif

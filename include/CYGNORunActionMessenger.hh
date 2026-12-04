@@ -38,9 +38,7 @@ private:
   CYGNORunAction       *fRunAction;
   G4UIdirectory        *fDirectory;
   G4UIcmdWithAString   *fOutFileCmd;
-  G4UIcmdWithAnInteger *fOutFileCutCmd;
-  G4UIcmdWithAnInteger *fRegisterOnCmd;
   G4UIcmdWithAnInteger *fTotTCmd;
-  G4UIcmdWithAnInteger  *fOutFileSaveHitCmd;
+  G4UIcmdWithAnInteger *fOutFileSaveHitCmd;
 };
 #endif

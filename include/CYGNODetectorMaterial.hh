@@ -66,6 +66,8 @@ G4Material* Steel;
 G4Material* PE;
 G4Material* Concrete;
 G4Material* Camera;
+G4Material* PMTMaterial;
+G4Material* PMTSocketMaterial;
 G4Material* Perspex;
 G4Material* CYGNO_gas;
 G4Material* SF6_gas;
@@ -73,6 +75,8 @@ G4Material* He_gas;
 G4Material* CF4_gas; 
 G4Material* Kapton; 
 G4Material* GEM; 
+G4Material* FieldCage; 
+G4Material* Nylon66; 
 
 
 G4VisAttributes* PEVis;
@@ -83,6 +87,7 @@ G4VisAttributes* VacuumVis;
 G4VisAttributes* CopperVis;
 G4VisAttributes* PerspexVis;
 G4VisAttributes* CameraVis;
+G4VisAttributes* PMTVis;
 G4VisAttributes* ConcreteVis;
 G4VisAttributes* LNGSRockVis;
 G4VisAttributes* CYGNOGasVis;

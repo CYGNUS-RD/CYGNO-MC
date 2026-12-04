@@ -3,20 +3,19 @@
 
 #include "G4UserSteppingAction.hh"
 #include "CYGNODetectorConstruction.hh"
-//#include "CYGNOEventAction.hh"
-#include "CYGNOAnalysis.hh"
 
 class CYGNOSteppingAction : public G4UserSteppingAction
 {
   public:
-	  CYGNOSteppingAction(CYGNODetectorConstruction*); //, CYGNOEventAction*);
-	  ~CYGNOSteppingAction(){};
+	CYGNOSteppingAction(CYGNODetectorConstruction*); //, CYGNOEventAction*);
+	~CYGNOSteppingAction(){};
 
-	  void UserSteppingAction(const G4Step*);
+	void UserSteppingAction(const G4Step*);
+  
   private:
-
-	  CYGNODetectorConstruction* fDetector;
-	  //CYGNOEventAction* fEventAction;
+	G4double totalEnergyDepositAccum;
+    G4double IonizingEnergyDepositAccum;
+	CYGNODetectorConstruction* fDetector;
 };
 
 

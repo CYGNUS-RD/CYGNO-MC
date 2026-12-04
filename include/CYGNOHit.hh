@@ -32,8 +32,10 @@ class CYGNOHit : public G4VHit
       void SetProcessIni  (G4String prini)      { processIni = prini; };
       void SetProcessFin  (G4String prfin)      { processFin = prfin; };
       void SetEdep     (G4double de)      { edep = de; };
+      void SetEdep_ion     (G4double de_ion)      { edep_ion = de_ion; };
       void SetPos      (G4ThreeVector xyz){ pos = xyz; };
       void SetLength      (G4double len){ trackLen = len; };
+      void SetMom         (G4ThreeVector pxpypz){ momentum = pxpypz; };
  
       G4int GetParentID() { return parentID; };
       G4int GetParticleID() { return particleID; };
@@ -42,10 +44,17 @@ class CYGNOHit : public G4VHit
       G4String GetProcessIni() { return processIni; };
       G4String GetProcessFin() { return processFin; };
       G4int GetTrackID()    { return trackID; };
-      G4double GetEdep()    { return edep; };      
+      G4double GetEdep()    { return edep; };
+      G4double GetEdep_ion()    { return edep_ion; };       
       G4ThreeVector GetPos(){ return pos; };
       G4double GetLength(){ return trackLen; };
-       
+      G4ThreeVector GetMom(){ return momentum; };
+      
+      void ApplyQuenching();
+      void ApplyQuenchingAvg();
+      void SetIonizingEnergy(G4double val) { fIonizingEnergy = val; }
+      G4double GetIonizingEnergy() const { return fIonizingEnergy; }
+
   private:
  
       G4int         parentID;
@@ -56,9 +65,12 @@ class CYGNOHit : public G4VHit
       G4String processIni;
       G4String processFin;
       G4double      edep;
+      G4double      edep_ion;
       G4ThreeVector pos;
       G4double      trackLen;
- };
+      G4ThreeVector momentum;
+      G4double fIonizingEnergy = 0.; // stored in keV	 
+};
 
 typedef G4THitsCollection<CYGNOHit> CYGNOHitsCollection;
 

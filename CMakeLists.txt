@@ -2,7 +2,7 @@
 
 #----------------------------------------------------------------------------
 # Setup the project
-cmake_minimum_required(VERSION 2.6 FATAL_ERROR)
+cmake_minimum_required(VERSION 3.5 FATAL_ERROR)
 project(CYGNO)
 
 #----------------------------------------------------------------------------
@@ -24,10 +24,6 @@ endif()
 include(${Geant4_USE_FILE})
 include_directories(${PROJECT_SOURCE_DIR}/include)
 
-# Include CADMesh in your project.
-find_package(cadmesh)
-include_directories(${CADMESH_INCLUDE_DIRS})
-
 #----------------------------------------------------------------------------
 # Locate sources and headers for this project
 # NB: headers are included so they will show up in IDEs
@@ -36,30 +32,13 @@ file(GLOB sources ${PROJECT_SOURCE_DIR}/src/*.cc)
 file(GLOB headers ${PROJECT_SOURCE_DIR}/include/*.hh)
 
 #----------------------------------------------------------------------------
-# Include root
-find_package(ROOT)
-if(NOT ROOT_FOUND)
-       message(WARNING "ROOT not found")
-else()
-	message(STATUS "ROOT version:" ${ROOT_VERSION})
-	if(ROOT_VERSION VERSION_LESS "6.5")
-		include_directories(${ROOT_INCLUDE_DIR})
-		message(STATUS "ROOT include dirs:" ${ROOT_INCLUDE_DIR})
-	else()
-		include_directories(${ROOT_INCLUDE_DIRS})
-		message(STATUS "ROOT include dirs:" ${ROOT_INCLUDE_DIRS})
-	endif()
-endif()
-
-#----------------------------------------------------------------------------
 # Add the executable, and link it to the Geant4 libraries
 #
 add_executable(CYGNO CYGNO.cc ${sources} ${headers})
+target_sources(CYGNO PRIVATE external/TestEm7/G4ScreenedNuclearRecoil.cc
+                             external/TestEm7/G4LindhardPartition.cc)
+target_include_directories(CYGNO PRIVATE ${PROJECT_SOURCE_DIR}/external/TestEm7)
 target_link_libraries(CYGNO ${Geant4_LIBRARIES})
-if(ROOT_FOUND)
-	target_link_libraries(CYGNO ${ROOT_LIBRARIES})
-endif()
-target_link_libraries(CYGNO ${cadmesh_LIBRARIES})
 #----------------------------------------------------------------------------
 # Copy all scripts to the build directory, i.e. the directory in which we
 # build B1. This is so that we can run the executable directly because it
@@ -91,4 +70,7 @@ set(CMAKE_BUILD_TYPE Debug)
 #
 install(TARGETS CYGNO DESTINATION bin)
 
+find_package(ROOT REQUIRED)
+include_directories(${ROOT_INCLUDE_DIRS})
+target_link_libraries(CYGNO ${ROOT_LIBRARIES})
 

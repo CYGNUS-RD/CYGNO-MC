@@ -16,7 +16,7 @@ class CYGNOActionInitialization : public G4VUserActionInitialization
     virtual void Build() const;
 
   private:
-      CYGNODetectorConstruction* fDetector;
+    CYGNODetectorConstruction* fDetector;
 };
 
 //....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......

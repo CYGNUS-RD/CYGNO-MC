@@ -8,6 +8,7 @@ class CYGNODetectorConstructionMessenger;
 class G4VSolid;
 class G4LogicalVolume;
 class G4VPhysicalVolume;
+class G4UserLimits;
 
 // CADMESH //
 #include "CADMesh.hh"
@@ -15,6 +16,7 @@ class G4VPhysicalVolume;
 // USER //
 class CYGNOSensitiveDetector;
 
+#include "G4RunManager.hh"
 #include "G4ThreeVector.hh"
 #include "G4VUserDetectorConstruction.hh"
 #include "G4RotationMatrix.hh"
@@ -30,10 +32,11 @@ class CYGNODetectorConstruction : public G4VUserDetectorConstruction
     CYGNODetectorConstruction();
     ~CYGNODetectorConstruction();
 
-    G4VPhysicalVolume* Construct();
+    G4VPhysicalVolume* Construct() override;
     void SaveMassAndDensity();
     void UpdateGeometry();
     void UpdateGeometryPath(G4String newpath);
+    void ConstructSDandField() override;
 
     void SetExternalRockThickness(G4double rockthick) {rockThicknessOuter = rockthick;}
     void SetProductionRockThickness(G4double rockthick) {productionLayerThickness = rockthick;}
@@ -45,7 +48,14 @@ class CYGNODetectorConstruction : public G4VUserDetectorConstruction
     void SetCYGNOShielding(G4String shield) {CYGNOShielding = shield;}
     G4String GetCYGNOShielding() {return CYGNOShielding;}
 
-    void SetGeomPath(G4String path) {CYGNOGeomPath = path;}
+    void SetGeomPath(const G4String& path) {
+      CYGNOGeomPath = path;
+    
+      // Tell Geant4 that geometry must be rebuilt
+      G4RunManager::GetRunManager()->InitializeGeometry();
+      G4RunManager::GetRunManager()->GeometryHasBeenModified();
+    }
+    G4String GetGeomPath() {return CYGNOGeomPath;}
 
     void SetShieldThick0(G4double thick) {thick0 = thick;}
     void SetShieldThick1(G4double thick) {thick1 = thick;}
@@ -69,7 +79,7 @@ class CYGNODetectorConstruction : public G4VUserDetectorConstruction
     //G4VSolid * world_solid;
     //G4LogicalVolume* world_logical;
     //G4VPhysicalVolume* world_physical;
-    
+    G4UserLimits* fStepLimit;
 
     G4double InsideVolume_OR;
     G4double InsideVolume_Z;
@@ -91,17 +101,21 @@ class CYGNODetectorConstruction : public G4VUserDetectorConstruction
 
 
     //CADMesh
-    CADMesh * mesh_shell;
-    CADMesh * mesh_camera_carter;
-    CADMesh * mesh_camera;
-    CADMesh * mesh_fc_support;
-    CADMesh * mesh_turns_support;
-    CADMesh * mesh_field_cage;
-    CADMesh * mesh_gem_support;
-    CADMesh * mesh_gem_structure;
-    CADMesh * mesh_gem;
-    CADMesh * mesh_cathode_frame;
-    CADMesh * mesh_cathode; 
+    G4bool fUseCADGeometry = false;
+    G4bool fUseV4Geometry = false;
+    std::shared_ptr<CADMesh::TessellatedMesh> mesh_Cathode;
+    std::shared_ptr<CADMesh::TessellatedMesh> mesh_N66;
+    std::shared_ptr<CADMesh::TessellatedMesh> mesh_FCSupport;
+    std::shared_ptr<CADMesh::TessellatedMesh> mesh_GemFrame;
+    std::shared_ptr<CADMesh::TessellatedMesh> mesh_FieldCage;
+    std::shared_ptr<CADMesh::TessellatedMesh> mesh_GEM;
+    std::shared_ptr<CADMesh::TessellatedMesh> mesh_InnerShieldCu;
+    std::shared_ptr<CADMesh::TessellatedMesh> mesh_OuterShieldCu;
+    std::shared_ptr<CADMesh::TessellatedMesh> mesh_PEBase; 
+    std::shared_ptr<CADMesh::TessellatedMesh> mesh_PMMABox;
+    std::shared_ptr<CADMesh::TessellatedMesh> mesh_GasBoundary;
+    std::shared_ptr<CADMesh::TessellatedMesh> mesh_PMT;
+    std::shared_ptr<CADMesh::TessellatedMesh> mesh_PMTSocket;
     
     //Building blocks: logic volumes, sizes and positions
     G4ThreeVector  tr_Tot;
@@ -133,20 +147,35 @@ class CYGNODetectorConstruction : public G4VUserDetectorConstruction
     G4RotationMatrix absrot_CYGNO_gas;
     G4ThreeVector tr_cad_internal;
     
+    G4RotationMatrix rot_cad_shield;
+    G4ThreeVector tr_cad_shield;
+    
+    G4ThreeVector tr_camera_L0;
+    G4ThreeVector tr_camera_L1;
+    G4ThreeVector tr_camera_L2;
+    G4ThreeVector tr_camera_R0;
+    G4ThreeVector tr_camera_R1;
+    G4ThreeVector tr_camera_R2;
+    G4ThreeVector tr_camera_lens_L0;
+    G4ThreeVector tr_camera_lens_L1;
+    G4ThreeVector tr_camera_lens_L2;
+    G4ThreeVector tr_camera_lens_R0;
+    G4ThreeVector tr_camera_lens_R1;
+    G4ThreeVector tr_camera_lens_R2;
     
     //Solids and meshes
-    G4VSolid * cad_shell_solid;
-    G4VSolid * cad_camera_carter_solid;
-    G4VSolid * cad_cameras_all_solid;
-    //G4VSolid * cad_window_solid;
-    G4VSolid * cad_fc_support_solid;
-    G4VSolid * cad_turns_support_solid;
-    G4VSolid * cad_gem_support_solid;
-    G4VSolid * cad_gem_structure_solid;
-    G4VSolid * cad_gem_solid;
-    G4VSolid * cad_cathode_frame_solid;
-    G4VSolid * cad_cathode_solid;
-    G4VSolid * cad_field_cage_solid;
+    G4VSolid * cad_Cathode_solid;
+    G4VSolid * cad_N66_solid;
+    G4VSolid * cad_FCSupport_solid;
+    G4VSolid * cad_GemFrame_solid;
+    G4VSolid * cad_FieldCage_solid;
+    G4VSolid * cad_GEM_solid;
+    G4VSolid * cad_InnerShieldCu_solid;
+    G4VSolid * cad_OuterShieldCu_solid;
+    G4VSolid * cad_PEBase_solid;
+    G4VSolid * cad_PMMABox_solid;
+    G4VSolid * cad_PMT_solid = nullptr;
+    G4VSolid * cad_PMTSocket_solid = nullptr;
    
     
     // Logical volumes
@@ -157,25 +186,26 @@ class CYGNODetectorConstruction : public G4VUserDetectorConstruction
     G4LogicalVolume* Shield3_log; 
     G4LogicalVolume* AirBox_log;
 
-    G4LogicalVolume * cad_shell_logical;
-    G4LogicalVolume * cad_camera_carter_logical;
-    G4LogicalVolume * cad_cameras_all_logical;
-    //G4LogicalVolume * cad_window_logical;
+    G4LogicalVolume * cad_Cathode_logical;
+    G4LogicalVolume * cad_N66_logical;
+    G4LogicalVolume * cad_FCSupport_logical;
+    G4LogicalVolume * cad_GemFrame_logical;
     G4LogicalVolume * TPC_log;
     G4LogicalVolume * CYGNO_log;
-    G4LogicalVolume * cad_fc_support_logical;
-    G4LogicalVolume * cad_turns_support_logical;
-    G4LogicalVolume * cad_gem_support_logical;
-    G4LogicalVolume * cad_gem_structure_logical;
-    G4LogicalVolume * cad_gem_logical;
-    G4LogicalVolume * cad_cathode_frame_logical;
-    G4LogicalVolume * cad_cathode_logical;
-    G4LogicalVolume * cad_field_cage_logical;
+    G4LogicalVolume * CYGNO_negative_log = nullptr;
+    G4LogicalVolume * cad_FieldCage_logical;
+    G4LogicalVolume * cad_GEM_logical;
+    G4LogicalVolume * cad_InnerShieldCu_logical;
+    G4LogicalVolume * cad_OuterShieldCu_logical;
+    G4LogicalVolume * cad_PEBase_logical;
+    G4LogicalVolume * cad_PMMABox_logical;
+    G4LogicalVolume * cad_PMT_logical = nullptr;
+    G4LogicalVolume * cad_PMTSocket_logical = nullptr;
     G4LogicalVolume * camera_log; 
     G4LogicalVolume * camera_lens_log; 
     G4LogicalVolume * camera_shield_log;
-    G4LogicalVolume * window_log;
-
+    G4LogicalVolume * Cathode_log;
+    
     // Physical volumes
     G4VPhysicalVolume* WorldVolume_phys;
     G4VPhysicalVolume* productionRockThinTube_phys;
@@ -187,29 +217,25 @@ class CYGNODetectorConstruction : public G4VUserDetectorConstruction
     G4VPhysicalVolume* Shield3_phys;
     G4VPhysicalVolume* AirBox_phys;
 
-    G4VPhysicalVolume * cad_shell_physical;
-    G4VPhysicalVolume * cad_camera_carter_physical;
-    G4VPhysicalVolume * cad_cameras_all_physical;
-    //G4VPhysicalVolume * cad_window_physical;
+    G4VPhysicalVolume * cad_Cathode_physical;
+    G4VPhysicalVolume * cad_N66_physical;
+    G4VPhysicalVolume * cad_FCSupport_physical;
+    G4VPhysicalVolume * cad_GemFrame_physical;
+    G4VPhysicalVolume * cad_FieldCage_physical;
     G4VPhysicalVolume * TPC_phys;
     G4VPhysicalVolume * CYGNO_phys;
-    G4VPhysicalVolume * cad_fc_support_physical;
-    G4VPhysicalVolume * cad_turns_support_physical;
-    G4VPhysicalVolume * cad_gem_support_physical;
-    G4VPhysicalVolume * cad_gem_structure_physical;
-    G4VPhysicalVolume * cad_gem_physical;
-    G4VPhysicalVolume * cad_cathode_frame_physical;
-    G4VPhysicalVolume * cad_cathode_physical;
-    G4VPhysicalVolume * cad_field_cage_physical;
+    G4VPhysicalVolume * cad_GEM_physical;
+    G4VPhysicalVolume * cad_InnerShieldCu_physical;
+    G4VPhysicalVolume * cad_OuterShieldCu_physical;
+    G4VPhysicalVolume * cad_PEBase_physical;
+    G4VPhysicalVolume * cad_PMMABox_physical;
+    G4VPhysicalVolume * cad_PMT_physical = nullptr;
+    G4VPhysicalVolume * cad_PMTSocket_physical = nullptr;
     G4VPhysicalVolume* camera_phys; 
     G4VPhysicalVolume* camera_lens_phys; 
     G4VPhysicalVolume* camera_shield_phys;
-    G4VPhysicalVolume* window_phys;
-   
-    //CYGNO sensitive detector
-    CYGNOSensitiveDetector * CYGNOSD;
-
+    G4VPhysicalVolume* Cathode_phys; 
+    
 
 
 };
-

@@ -2,32 +2,28 @@
 #include "CYGNOPhysicsList.hh"
 #include "CYGNOPrimaryGeneratorAction.hh"
 #include "CYGNOActionInitialization.hh"
-#include "G4EmProcessOptions.hh"
+#include "G4EmParameters.hh"
 #include "G4PhysListFactory.hh"
-//#ifdef G4MULTITHREADED
-//#include "G4MTRunManager.hh"
-//#else
-#include "G4RunManager.hh"
-//#endif
+#include "G4MTRunManager.hh"
+#include "G4RunManagerFactory.hh"
 
 #include "G4Timer.hh"
 #include "Randomize.hh"
 
 #include "G4UImanager.hh"
-#include "G4UIterminal.hh"
-#include "G4UItcsh.hh"
-//#include "Shielding.hh"
 
-#ifdef G4VIS_USE
 #include "G4VisExecutive.hh"
-#endif
-
-#ifdef G4UI_USE
 #include "G4UIExecutive.hh"
-#endif
+
+#include "G4StepLimiterPhysics.hh"
 
 int main(int argc,char** argv)
 {
+
+  //detect interactive mode (if no arguments) and define UI session
+  G4UIExecutive* ui = nullptr;
+  if (argc == 1) ui = new G4UIExecutive(argc,argv);
+
   //Instantiate the G4Timer object, to monitor the CPU time spent for 
   //the entire execution
   G4Timer* theTimer = new G4Timer();
@@ -45,30 +41,29 @@ int main(int argc,char** argv)
   //  G4VSteppingVerbose::SetInstance(verbosity);
   
   // Run manager
-  
-  //#ifdef G4MULTITHREADED
-  //G4MTRunManager* runManager = new G4MTRunManager;
-  //runManager->SetNumberOfThreads(G4Threading::G4GetNumberOfCores());
-  //#else
-  G4RunManager * runManager = new G4RunManager;
-  //#endif
+  G4MTRunManager* runManager = new G4MTRunManager;
+  runManager->SetNumberOfThreads(G4Threading::G4GetNumberOfCores());
+//FIXME - try single thread
+//auto* runManager =
+//    G4RunManagerFactory::CreateRunManager(G4RunManagerType::Serial);
 
   // User Initialization classes (mandatory)
   //
   CYGNODetectorConstruction* detector = new CYGNODetectorConstruction;
   runManager->SetUserInitialization(detector);
 
-#ifdef G4VIS_USE
+// #ifdef G4VIS_USE
   // visualization manager
   //
-  G4VisManager* visManager = new G4VisExecutive;
-  visManager->Initialize();
-#endif
+//   G4VisManager* visManager = new G4VisExecutive;
+//   visManager->Initialize();
+// #endif
 
   // PHYSICS
   // CYGNO physics list is the Shielding physics list with the addition of emlists option4 and of fluo,PIXE,Auger. In a second moment we can add the optical photons and simulate the scintillation
   // For the study of systematics, change Shielding to QGSP_BERT_HP and QGSP_BIC_HP, and the option4 to livermore and penelope.
   CYGNOPhysicsList* physics = new CYGNOPhysicsList;
+  physics->RegisterPhysics(new G4StepLimiterPhysics());
   runManager->SetUserInitialization(physics);
    
   // User Action classes
@@ -80,41 +75,24 @@ int main(int argc,char** argv)
       
   // Get the pointer to the User Interface manager
   //
+  G4VisManager* visManager = nullptr;
   G4UImanager * UImanager = G4UImanager::GetUIpointer();  
 
-  if (argc!=1)   // batch mode  
+  if (ui)   // interactive mode : define visualization and UI terminal
     {
-     G4String command = "/control/execute ";
-     G4String fileName = argv[1];
-     UImanager->ApplyCommand(command+fileName);
+     visManager = new G4VisExecutive;
+     visManager->Initialize();
+     UImanager->ApplyCommand("/control/execute vis.mac");
+     ui->SessionStart();
+     delete ui;
+     delete visManager;
     }
     
-  else           // interactive mode : define visualization and UI terminal
-    { 
-#ifdef G4UI_USE
-      G4UIExecutive * ui = new G4UIExecutive(argc,argv);
-#ifdef G4VIS_USE
-      UImanager->ApplyCommand("/control/execute vis.mac");     
-#endif    
-      ui->SessionStart();
-      delete ui;
-#endif
-     
-      G4UIsession * session = 0;
-#ifdef G4UI_USE_TCSH
-      session = new G4UIterminal(new G4UItcsh);      
-#else
-      session = new G4UIterminal();
-#endif
-      //
-
-      //      UI->ApplyCommand("/control/execute vis.mac");     
-      session->SessionStart();
-      delete session;
-     
-#ifdef G4VIS_USE
-      delete visManager;
-#endif     
+  else           // batch mode
+    {    
+     G4String command = "/control/execute ";
+     G4String fileName = argv[1];
+     if (UImanager->ApplyCommand(command+fileName) != 0) return 1;
     }
 
 //Stop the benchmark here
@@ -130,4 +108,3 @@ G4cout << "The simulation took: " << theTimer->GetRealElapsed() << " s to run (r
 
   return 0;
 }
-

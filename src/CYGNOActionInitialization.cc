@@ -27,11 +27,11 @@
 #include "CYGNOExceptionHandler.hh"
 #include "CYGNOActionInitialization.hh"
 #include "CYGNOPrimaryGeneratorAction.hh"
+#include "CYGNOPrimaryGeneratorActionMessanger.hh"
 #include "CYGNORunAction.hh"
 #include "CYGNOEventAction.hh"
 #include "CYGNOSteppingAction.hh"
 #include "CYGNOStackingAction.hh"
-//#include "CYGNOTrackingAction.hh"
 
 //....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
 
@@ -48,7 +48,10 @@ CYGNOActionInitialization::~CYGNOActionInitialization()
 
 void CYGNOActionInitialization::BuildForMaster() const
 {
-//  SetUserAction(new CYGNORunAction(fDetector));
+//  CYGNOEventAction* event_action = new CYGNOEventAction(fDetector);
+
+  CYGNORunAction* run_action = new CYGNORunAction(nullptr, fDetector);
+  SetUserAction(run_action);
 }
 
 //....oooOO0OOooo........oooOO0OOooo........oooOO0OOooo........oooOO0OOooo......
@@ -59,19 +62,19 @@ void CYGNOActionInitialization::Build() const
   CYGNOPrimaryGeneratorAction* gen_action = new CYGNOPrimaryGeneratorAction(fDetector);
   SetUserAction(gen_action);
 
-  CYGNORunAction* run_action = new CYGNORunAction(fDetector);
+  CYGNOPrimaryGeneratorActionMessenger* mess_action = new CYGNOPrimaryGeneratorActionMessenger(gen_action);
+  
+  CYGNOEventAction* event_action = new CYGNOEventAction(fDetector);
+  SetUserAction(event_action);
+
+  CYGNORunAction* run_action = new CYGNORunAction(event_action, fDetector);
   SetUserAction(run_action);
   
-  CYGNOEventAction* event_action = new CYGNOEventAction(run_action,fDetector);
-  SetUserAction(event_action);
-  
-  CYGNOSteppingAction* stepping_action = new CYGNOSteppingAction(fDetector);// ,event_action);
+  CYGNOSteppingAction* stepping_action = new CYGNOSteppingAction(fDetector);
   SetUserAction(stepping_action);
 
   SetUserAction(new CYGNOStackingAction);
-  //SetUserAction(new CYGNOTrackingAction);
 
-  //CYGNOExceptionHandler * exceptionHandler = new CYGNOExceptionHandler();
   G4StateManager::GetStateManager()->SetExceptionHandler(new CYGNOExceptionHandler());  
 
 }  

@@ -26,29 +26,35 @@ void CYGNOSensitiveDetector::Initialize(G4HCofThisEvent* HCE)
 G4bool CYGNOSensitiveDetector::ProcessHits(G4Step* aStep,G4TouchableHistory*)
 {
   G4double edep = aStep->GetTotalEnergyDeposit();
-  if ( aStep->GetTrack()->GetDefinition()->GetParticleName() == "opticalphoton" ) {
-  //    G4cout<<"opt photon"<<G4endl;
-  // optical photon do not count as hit
-  return false;
+  G4double edep_ion = edep - aStep->GetNonIonizingEnergyDeposit();
+  if ( aStep->GetTrack()->GetDefinition()->GetParticleName() == "opticalphoton" ) 
+  {
+    return false;
   }
   
   if(edep==0.) return true;
 
   CYGNOHit* newHit = new CYGNOHit();
   // parent ID
-  newHit->SetParentID  (aStep->GetTrack()->GetParentID());
+  newHit->SetParentID    (aStep->GetTrack()->GetParentID());
   // particle ID
   newHit->SetParticleID  (aStep->GetTrack()->GetDefinition()->GetPDGEncoding());
   // track ID
-  newHit->SetTrackID  (aStep->GetTrack()->GetTrackID());
+  newHit->SetTrackID     (aStep->GetTrack()->GetTrackID());
   // global time in sec
   newHit->SetGlobalTime  (aStep->GetTrack()->GetGlobalTime()/s);
   // kinetic energy in keV
   newHit->SetKineticEne  (aStep->GetPreStepPoint()->GetKineticEnergy()/keV);
   // step length in mm
-  newHit->SetLength  (aStep->GetStepLength()/mm);
+  newHit->SetLength      (aStep->GetStepLength()/mm);
+  
+  G4double eDepTotal = aStep->GetTotalEnergyDeposit();
+  G4double eDepNonIon = aStep->GetNonIonizingEnergyDeposit();
+  G4double eDepIon = eDepTotal - eDepNonIon;
 
-   
+  // Save eDepIon in your CYGNOHit object (in keV)
+  newHit->SetIonizingEnergy(eDepIon/keV);
+
   if (aStep->GetPreStepPoint()->GetProcessDefinedStep() != NULL) {
     newHit->SetProcessIni  (aStep->GetPreStepPoint()->GetProcessDefinedStep()->GetProcessName());
   }
@@ -58,10 +64,11 @@ G4bool CYGNOSensitiveDetector::ProcessHits(G4Step* aStep,G4TouchableHistory*)
 
   G4String volumeName = aStep->GetPreStepPoint()->GetTouchableHandle()->GetVolume()->GetName();
   newHit->SetEdep     (edep/keV);
+  newHit->SetEdep_ion (edep_ion/keV);
   newHit->SetPos      (aStep->GetPostStepPoint()->GetPosition());
+  newHit->SetMom      (aStep->GetTrack()->GetMomentum());
   CYGNOCollection->insert( newHit );
   return true;
-
 
 }
 

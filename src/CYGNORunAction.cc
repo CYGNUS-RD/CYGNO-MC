@@ -1,66 +1,115 @@
 #include "CYGNORunAction.hh"
+#include "CYGNOEventAction.hh"
+#include "CYGNOPrimaryGeneratorAction.hh"
 #include "CYGNORunActionMessenger.hh"
-#include "CYGNOAnalysis.hh"
+#include "G4AnalysisManager.hh"
 #include "CYGNODetectorConstruction.hh"
+#include "G4Run.hh"
+#include "G4RunManager.hh"
 
-#include "CYGNORun.hh"
 
-CYGNORunAction::CYGNORunAction(CYGNODetectorConstruction* myDC)
-  : G4UserRunAction(), fDetector(myDC) 
+CYGNORunAction::CYGNORunAction(CYGNOEventAction* myEA, CYGNODetectorConstruction* myDC)
+  : G4UserRunAction(), fDetector(myDC), fEventAction(myEA), FileName("out")
 {
-
   fMessenger = new CYGNORunActionMessenger(this);
-  fNumberOfMuonsDetector = 0;
-  FileName = "out";
-  fOutFileCut = 1;
-  fRegisterOn = 1;
-  fHitsInfo = 1;
-
-
+  // Book once: booking again each run duplicates the trees and leaves later runs' tree1 empty.
+  Book();
 }
 
 CYGNORunAction::~CYGNORunAction()
 {
-  delete G4AnalysisManager::Instance();
-  CYGNOAnalysis* analysis = CYGNOAnalysis::getInstance();
-  delete analysis;//??? Is it the place where to do it???
-  //delete fMessenger;
+  delete fMessenger;
 }
 
 void CYGNORunAction::BeginOfRunAction(const G4Run* aRun)
 {
-	G4cout << "### Run " << aRun->GetRunID() << " start." << G4endl;
-
-	fNumberOfMuonsDetector = 0;
-
-	//inform the runManager to save random number seed
-	//G4RunManager::GetRunManager()->SetRandomNumberStore(true);
-	
-	// Get analysis manager
-	G4AnalysisManager* analysisManager = G4AnalysisManager::Instance();
-
-
-	CYGNOAnalysis* analysis = CYGNOAnalysis::getInstance();
-	analysis->SetOutFileCut(fOutFileCut);
-	analysis->SetRegisterOn(fRegisterOn);
-	analysis->SetHitsInfo(fHitsInfo);
-	analysis->InitRun(FileName,fDetector);
-	// Open an output file
-	// The default file name is set in RunAction::RunAction(),
-	// it can be overwritten in a macro
-	analysisManager->OpenFile();
-}
-
-void CYGNORunAction::EndOfRunAction(const G4Run*)
-{ 
+		//Master mode or sequential
+  if (IsMaster())    
+    G4cout << "### Run " << aRun->GetRunID() << " starts (master)." << G4endl;
+  else
+    G4cout << "### Run " << aRun->GetRunID() << " starts (worker)." << G4endl;
   
-  G4AnalysisManager* analysisManager = G4AnalysisManager::Instance();
-  analysisManager->Write();
-  analysisManager->CloseFile();
-
+  if (!G4AnalysisManager::Instance()->OpenFile(FileName))
+    G4Exception("CYGNORunAction::BeginOfRunAction", "CYGNOOutput", FatalException,
+                "Could not open the ROOT output.");
 }
 
-G4Run* CYGNORunAction::GenerateRun() {
-    return new CYGNORun;
+void CYGNORunAction::EndOfRunAction(const G4Run* run)
+{ 
+  G4AnalysisManager* man = G4AnalysisManager::Instance();
+  if (IsMaster()) {
+    man->FillH1(fRunCountsId, 1, run->GetNumberOfEventToBeProcessed());
+    man->FillH1(fRunCountsId, 2, run->GetNumberOfEvent());
+  } else {
+    const auto* generator = static_cast<const CYGNOPrimaryGeneratorAction*>(
+        G4RunManager::GetRunManager()->GetUserPrimaryGeneratorAction());
+    if (generator->GetFillNtuple())
+      man->FillH1(fRunCountsId, 3, run->GetNumberOfEvent());
+  }
+  const bool written = man->Write();
+  const bool closed = man->CloseFile();
+  if (!written || !closed)
+    G4Exception("CYGNORunAction::EndOfRunAction", "CYGNOOutput", FatalException,
+                "Could not write or close the ROOT output.");
 }
 
+void CYGNORunAction::Book() 
+{
+  // Get/create analysis manager
+  G4AnalysisManager* man = G4AnalysisManager::Instance();
+  man->SetDefaultFileType("root");
+  fRunCountsId = man->CreateH1("run_counts", "Requested events, processed events, expected primary rows",
+                               3, 0.5, 3.5);
+  
+  man->SetNtupleMerging(true);
+
+  man->SetFirstNtupleId(1);
+
+
+  // ---- primary ntuple ------
+  // id==1
+  man->CreateNtuple("tree1", "Particle Source Info");
+  man->CreateNtupleDColumn("Energy");
+  man->CreateNtupleDColumn("xpos_vertex");
+  man->CreateNtupleDColumn("ypos_vertex");
+  man->CreateNtupleDColumn("zpos_vertex");
+  // Sampled source direction (dimensionless); event ID links to nTuple.
+  man->CreateNtupleDColumn("dir_x");
+  man->CreateNtupleDColumn("dir_y");
+  man->CreateNtupleDColumn("dir_z");
+  man->CreateNtupleIColumn("eventnumber");
+  man->FinishNtuple();
+
+  // ---- secondary ntuple ------   
+  //id==2
+  man->CreateNtuple("nTuple", "Hits Info");
+  man->CreateNtupleIColumn("eventnumber");
+  man->CreateNtupleIColumn("numhits");
+  man->CreateNtupleDColumn("ekin_particle");
+  man->CreateNtupleIColumn("particle_type");
+  man->CreateNtupleDColumn("energyDep");
+  man->CreateNtupleDColumn("energyDep_QF");
+  man->CreateNtupleDColumn("energyDep_QF_geant");
+  man->CreateNtupleDColumn("energyDep_NR");
+  man->CreateNtupleDColumn("energyDep_NRQF");
+  man->CreateNtupleDColumn("energyDep_NRQF_geant");
+  man->CreateNtupleIColumn("pdgID_hits", fEventAction ? fEventAction -> Get_pdgID_hits() : fEmptyIntVector);
+  man->CreateNtupleDColumn("tracklen_hits", fEventAction ? fEventAction -> Get_tracklen_hits() : fEmptyDoubleVector);
+  man->CreateNtupleDColumn("px_particle", fEventAction ? fEventAction -> Get_px_particle() : fEmptyDoubleVector);
+  man->CreateNtupleDColumn("py_particle", fEventAction ? fEventAction -> Get_py_particle() : fEmptyDoubleVector);
+  man->CreateNtupleDColumn("pz_particle", fEventAction ? fEventAction -> Get_pz_particle() : fEmptyDoubleVector);
+  man->CreateNtupleDColumn("energyDep_hits", fEventAction ? fEventAction -> Get_energyDep_hits() : fEmptyDoubleVector);
+  man->CreateNtupleDColumn("energyDep_hits_QF", fEventAction ? fEventAction -> Get_energyDep_QF_hits() : fEmptyDoubleVector);
+  man->CreateNtupleDColumn("energyDep_hits_QF_geant", fEventAction ? fEventAction -> Get_energyDep_QF_geant_hits() : fEmptyDoubleVector);
+  man->CreateNtupleDColumn("energyDep_hits_NR", fEventAction ? fEventAction -> Get_energyDep_NR_hits() : fEmptyDoubleVector);
+  man->CreateNtupleDColumn("energyDep_hits_NRQF", fEventAction ? fEventAction -> Get_energyDep_NR_QF_hits() : fEmptyDoubleVector);
+  man->CreateNtupleDColumn("energyDep_hits_NRQF_geant", fEventAction ? fEventAction -> Get_energyDep_NR_QF_geant_hits() : fEmptyDoubleVector);
+  man->CreateNtupleDColumn("x_hits", fEventAction ? fEventAction -> Get_x_hits() : fEmptyDoubleVector);
+  man->CreateNtupleDColumn("y_hits", fEventAction ? fEventAction -> Get_y_hits() : fEmptyDoubleVector);
+  man->CreateNtupleDColumn("z_hits", fEventAction ? fEventAction -> Get_z_hits() : fEmptyDoubleVector);
+  man->CreateNtupleIColumn("parentID_hits", fEventAction ? fEventAction -> Get_parentID_hits() : fEmptyIntVector);
+  man->CreateNtupleIColumn("trackID_hits", fEventAction ? fEventAction -> Get_trackID_hits() : fEmptyIntVector);
+  man->CreateNtupleDColumn("kinEne_hits", fEventAction ? fEventAction -> Get_kinEne_hits() : fEmptyDoubleVector);
+  man->CreateNtupleDColumn("time_hits", fEventAction ? fEventAction -> Get_time_hits() : fEmptyDoubleVector);
+man->FinishNtuple();
+}
