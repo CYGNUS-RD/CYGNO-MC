@@ -124,6 +124,8 @@ CYGNOSRIM::Response HitResponse(const CYGNOSRIM::Model& model, double energy_keV
   const auto boundary = CYGNOSRIM::Evaluate(model, model.lo);
   const double beta = boundary.dRdE / boundary.qf - 1.;
   const double qf = boundary.qf * std::pow(energy_keV / model.lo, beta);
+  // With beta<0, QF would exceed 1 below ~0.1 eV: cap it so that R(E)<=E.
+  if (qf >= 1.) return {1., 1.};
   return {qf, (1. + beta) * qf};
 }
 } // namespace
@@ -140,7 +142,7 @@ void CYGNOHit::ApplyQuenching()
       else {
         // R(0)=0 for every model (beta>-1), also where beta<0 makes QF(0) infinite.
         const auto response = [model](double energy_keV) {
-          return energy_keV > 0. ? energy_keV*HitResponse(*model, energy_keV).qf : 0.;
+          return energy_keV == 0. ? 0. : energy_keV*HitResponse(*model, energy_keV).qf;
         };
         edep = response(kinEne) - response(std::max(0., kinEne - raw));
       }

@@ -89,6 +89,8 @@ def main():
     start = code.index(TABLE_START) + len(TABLE_START)
     end = code.index(TABLE_END, start)
     sha256 = hashlib.sha256(points.read_bytes()).hexdigest()
+    if not table:
+        raise SystemExit('points.csv contains no recoil data; header left unchanged')
     HEADER.write_text(COMMENT.format(sha256=sha256) + code[:start] + ''.join(table) + code[end:])
     print(f'wrote {len(table)} models to {HEADER}')
 
