@@ -119,10 +119,13 @@ CYGNOSRIM::Response HitResponse(const CYGNOSRIM::Model& model, double energy_keV
 
   // Explicit extrapolation, not SRIM data: match QF and its first derivative
   // at the lower fitted boundary (25 eV) using QF(E)=QF(Eb)*(E/Eb)^beta, with beta=dln(QF)/dln(E).
-  // The imported models have beta>0, so R(0)=QF(0)=0. See the dedicated note.
+  // Every model has beta>-1, so R(0)=0. For Ba, Ce, Z>=80, Ni60 and Cu65
+  // TRIM's QF falls from 25 eV to ~0.2 keV, so beta<0 and QF rises below 25 eV.
   const auto boundary = CYGNOSRIM::Evaluate(model, model.lo);
   const double beta = boundary.dRdE / boundary.qf - 1.;
   const double qf = boundary.qf * std::pow(energy_keV / model.lo, beta);
+  // With beta<0, QF would exceed 1 below ~0.1 eV: cap it so that R(E)<=E.
+  if (qf >= 1.) return {1., 1.};
   return {qf, (1. + beta) * qf};
 }
 } // namespace
@@ -137,9 +140,11 @@ void CYGNOHit::ApplyQuenching()
       if (raw < 1.e-6*kinEne)
         edep *= HitResponse(*model, kinEne - 0.5*raw).dRdE;
       else {
-        const double after = std::max(0., kinEne - raw);
-        edep = kinEne*HitResponse(*model, kinEne).qf
-             - after*HitResponse(*model, after).qf;
+        // R(0)=0 for every model (beta>-1), also where beta<0 makes QF(0) infinite.
+        const auto response = [model](double energy_keV) {
+          return energy_keV == 0. ? 0. : energy_keV*HitResponse(*model, energy_keV).qf;
+        };
+        edep = response(kinEne) - response(std::max(0., kinEne - raw));
       }
     }
     else
